@@ -32,6 +32,13 @@ export type MutationResult = SessionMutateResult & {
 
 type Payload = Record<string, unknown>
 
+/**
+ * How long /compress waits for the gateway. The summary is one LLM call that routinely outlasts the
+ * client's 120s default, and the gateway keeps going (and commits) after a client stops waiting.
+ * Hermes Desktop waits this long (SESSION_COMPRESS_TIMEOUT_MS) for the same reason.
+ */
+export const COMPRESS_TIMEOUT_MS = 660_000
+
 /** Number.isSafeInteger as a guard. */
 const isSafeInteger = (value: unknown): value is number => Number.isSafeInteger(value)
 
@@ -90,7 +97,7 @@ export async function mutateSession(
     ...(operation === 'rename' ? {} : { expected_generation: snapshot.execution_generation }),
     operation,
     payload: body
-  })
+  }, operation === 'compress' ? COMPRESS_TIMEOUT_MS : undefined)
 
   if (!result) {
     throw new Error('session.mutate returned nothing')
