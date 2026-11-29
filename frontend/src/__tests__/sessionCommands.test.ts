@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { compressReport, SESSION_COMMANDS, type SessionHost } from '../commands/session.js'
 import { liveSessionId } from '../core/ids.js'
-import { mutateSession } from '../hermes/mutate.js'
+import { COMPRESS_TIMEOUT_MS, mutateSession } from '../hermes/mutate.js'
 import { lastTurnRewind, retryText, retryTurnRewind } from '../hermes/rewind.js'
 
 import { must, stub } from './fakes.js'
@@ -20,7 +20,7 @@ const run = (name: string, host: SessionHost, arg = '') =>
   must(SESSION_COMMANDS.find(c => c.name === name || c.aliases?.includes(name))).run(host, arg)
 
 function host(over: Partial<SessionHost> = {}, replies: Record<string, unknown> = {}) {
-  const request = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
+  const request = vi.fn(async (method: string, _params?: Record<string, unknown>, _timeoutMs?: number) => {
     const r = replies[method]
 
     if (r instanceof Error) {
@@ -155,6 +155,25 @@ describe('session commands', () => {
     await run('compress', failing.h)
     expect(failing.h.compressing).toHaveBeenLastCalledWith('none')
     expect(failing.h.notice).toHaveBeenCalledWith('/compress failed: boom', 'error')
+  })
+
+  it('/compress waits as long as Hermes Desktop does, and only compress does', async () => {
+    const { h, request } = host({}, { 'session.mutate': { status: 'noop', summary: { headline: 'No changes', noop: true } } })
+    await run('compress', h)
+    expect(request.mock.calls.find(([method]) => method === 'session.mutate')?.[2]).toBe(COMPRESS_TIMEOUT_MS)
+    expect(COMPRESS_TIMEOUT_MS).toBe(660_000)
+
+    const renamed = host({}, { 'session.mutate': { title: 'x' } })
+    await mutateSession(renamed.h.gw, 'sid-1', 'rename', { title: 'x' })
+    expect(renamed.request.mock.calls.find(([method]) => method === 'session.mutate')).toHaveLength(2)
+  })
+
+  it('/compress that outlasts the wait reports it still running, not failed', async () => {
+    const slow = host({}, { 'session.mutate': new Error('request timed out after 660s: session.mutate') })
+    await run('compress', slow.h)
+    expect(slow.h.compressing).toHaveBeenLastCalledWith('none')
+    expect(slow.h.notice).toHaveBeenCalledTimes(1)
+    expect(slow.h.notice).toHaveBeenCalledWith(expect.stringMatching(/^Compression is still running/), 'warning')
   })
 
   it('/compress --preview and a no-op compression leave the transcript alone', async () => {
