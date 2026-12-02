@@ -9,6 +9,7 @@ import type { Agents } from '../agents/store.js'
 import { type Hud, type Pill, pills, todos } from '../chrome/hud.js'
 import type { NoticeStrip } from '../chrome/notices.js'
 import type { Reconnect } from '../chrome/reconnect.js'
+import type { TrayState } from '../chrome/tray.js'
 import type { SessionIds } from '../core/ids.js'
 import type { Attachments } from '../draft/attachments.js'
 import type { Composer } from '../draft/composer.js'
@@ -44,12 +45,15 @@ export interface DockSources {
   readonly reconnect: Pick<Reconnect, 'redial'>
   readonly hud: Pick<Hud, 'focused' | 'todosOpen'>
   readonly transcript: Pick<Transcript, 'currentTodos'>
-  readonly agents: Pick<Agents, 'running'>
+  readonly agents: Pick<Agents, 'all' | 'running'> | Pick<Agents, 'running'>
   readonly processes: Pick<Processes, 'recent'>
   readonly prs: Pick<LinkedPrs, 'entries'>
   readonly notices: Pick<NoticeStrip, 'current'>
   readonly title: Pick<SessionTitle, 'text'>
   readonly queue: Pick<PromptQueue, 'rows'>
+  /** Native Tern `omp.tray` state and feature check, when the terminal supports `tray`. */
+  readonly tray?: Pick<TrayState, 'isDismissed' | 'peek'> | undefined
+  readonly trayEnabled?: (() => boolean) | undefined
 }
 
 /** What the pills are counted from. */
@@ -74,16 +78,17 @@ export function shownTodos(src: Pick<DockSources, 'activity' | 'transcript'>, ca
 }
 
 /** The pills above the composer at `now`, left to right: what the pill keys move over. */
-export function shownPills(src: PillReads, now: number, cached?: FrameReads): Pill[] {
+export function shownPills(src: PillReads & Pick<DockSources, 'trayEnabled'>, now: number, cached?: FrameReads): Pill[] {
   const agents = cached?.runningAgents ?? src.agents.running()
+  const useTray = src.trayEnabled?.() === true
 
   return pills({
-    agents: agents.length,
+    agents: useTray ? 0 : agents.length,
     busy: Boolean(src.activity.busy),
     goal: Boolean(src.automation.goal),
     loop: Boolean(src.automation.loop(now)),
     prs: src.prs.entries().length,
-    shells: src.processes.recent(now).length,
+    shells: useTray ? 0 : src.processes.recent(now).length,
     todos: shownTodos(src, cached)
   })
 }
@@ -118,6 +123,8 @@ export function dockModel(src: DockSources, now: number, cached?: FrameReads): D
   const max = usage?.context_max ?? 0
   const list = shownTodos(src, cached)
   const running = cached?.runningAgents ?? src.agents.running()
+  const recentProcesses = src.processes.recent(now)
+  const tray = trayOf(src, running, recentProcesses, now)
 
   return {
     activity: dockActivity(src.activity, running.filter(a => !a.depth)),
@@ -135,7 +142,7 @@ export function dockModel(src: DockSources, now: number, cached?: FrameReads): D
       focused: modal ? undefined : src.hud.focused,
       prs: prsPill(src.prs.entries()),
       reconnecting: src.reconnect.redial,
-      shells: shellsOf(src.processes, now),
+      shells: shellsOf(recentProcesses),
       todos: list ? { list, open: src.hud.todosOpen } : undefined
     },
     queue: { canSteer: src.activity.busy !== null, rows: src.queue.rows() },
@@ -158,13 +165,50 @@ export function dockModel(src: DockSources, now: number, cached?: FrameReads): D
       },
       title: src.title.text || undefined,
       tokens: typeof usage?.total === 'number' ? usage.total : undefined
-    }
+    },
+    ...(tray ? { tray } : {})
   }
 }
 
+const AGENT_RETAIN_MS = 60_000
+
+/** Builds the native `omp.tray` model when Tern advertises `tray` and there are live/recent items. */
+function trayOf(
+  src: DockSources,
+  runningAgents: ReturnType<DockSources['agents']['running']>,
+  recentProcesses: ReturnType<DockSources['processes']['recent']>,
+  now: number
+): DockContext['tray'] {
+  if (!src.trayEnabled?.()) {
+    return undefined
+  }
+
+  const allAgents = 'all' in src.agents ? src.agents.all() : runningAgents
+  const agents = allAgents.filter(a => {
+    if (src.tray?.isDismissed(`agent:${a.id}`)) {
+      return false
+    }
+
+    if (a.status === 'running' || a.status === 'queued') {
+      return true
+    }
+
+    const endedAt = a.startedAt + (a.duration ?? 0)
+
+    return now - endedAt <= AGENT_RETAIN_MS
+  })
+
+  const processes = recentProcesses.filter(p => !src.tray?.isDismissed(`job:${p.id}`))
+
+  if (!agents.length && !processes.length) {
+    return undefined
+  }
+
+  return { agents, now, peek: src.tray?.peek, processes }
+}
+
 /** The shells pill: the running processes (with their charts) and those that exited lately. */
-function shellsOf(processes: DockSources['processes'], now: number): ShellsPill {
-  const recent = processes.recent(now)
+function shellsOf(recent: ReturnType<DockSources['processes']['recent']>): ShellsPill {
   const exited = recent.filter(p => !isRunning(p))
 
   return {

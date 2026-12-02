@@ -1224,43 +1224,10 @@
        {
         "k": "col",
         "p": {
-         "gap": "md",
+         "gap": "sm",
          "key": "body"
         },
         "c": [
-         {
-          "k": "md",
-          "p": {
-           "role": "omp.ask.question",
-           "text": "Allow this command?",
-           "key": "question"
-          }
-         },
-         {
-          "k": "row",
-          "p": {
-           "align": "start",
-           "gap": "xs",
-           "key": "why"
-          },
-          "c": [
-           {
-            "k": "icon",
-            "p": {
-             "name": "shield",
-             "tone": "warning",
-             "key": "icon"
-            }
-           },
-           {
-            "k": "md",
-            "p": {
-             "text": "**Flagged** · recursive delete",
-             "key": "text"
-            }
-           }
-          ]
-         },
          {
           "k": "code",
           "p": {
@@ -1274,147 +1241,36 @@
           }
          },
          {
-          "k": "row",
+          "k": "tool",
           "p": {
-           "align": "center",
-           "gap": "sm",
-           "role": "omp.actions",
-           "key": "actions"
-          },
-          "c": [
-           {
-            "k": "spacer",
-            "p": {
-             "grow": 1,
-             "key": "fill"
-            }
-           },
-           {
-            "k": "row",
-            "p": {
-             "align": "center",
-             "gap": "xs",
-             "role": "omp.btn",
-             "title": "Deny  Tell the agent not to run it · escape, n",
-             "key": "deny",
-             "actions": {
-              "click": "click"
-             }
-            },
-            "c": [
+           "ask": {
+            "allow": "Allow",
+            "deny": "Deny",
+            "scope": "once",
+            "scopes": [
              {
-              "k": "text",
-              "p": {
-               "text": "Deny",
-               "key": "label"
-              }
+              "id": "once",
+              "label": "Only this time"
              },
              {
-              "k": "kbd",
-              "p": {
-               "keys": [
-                "escape"
-               ],
-               "key": "keys"
-              }
-             }
-            ]
-           },
-           {
-            "k": "row",
-            "p": {
-             "align": "center",
-             "gap": "xs",
-             "role": "omp.btn",
-             "title": "Always allow  Remember this approval for every session · a",
-             "key": "always",
-             "actions": {
-              "click": "click"
-             }
-            },
-            "c": [
-             {
-              "k": "text",
-              "p": {
-               "text": "Always allow",
-               "key": "label"
-              }
+              "id": "session",
+              "label": "For this session"
              },
              {
-              "k": "kbd",
-              "p": {
-               "keys": [
-                "a"
-               ],
-               "key": "keys"
-              }
+              "id": "always",
+              "label": "Always allow"
              }
-            ]
+            ],
+            "text": "recursive delete"
            },
-           {
-            "k": "row",
-            "p": {
-             "align": "center",
-             "gap": "xs",
-             "role": "omp.btn",
-             "title": "Allow for this session  Allow matching commands until the session ends · s",
-             "key": "session",
-             "actions": {
-              "click": "click"
-             }
-            },
-            "c": [
-             {
-              "k": "text",
-              "p": {
-               "text": "Allow for this session",
-               "key": "label"
-              }
-             },
-             {
-              "k": "kbd",
-              "p": {
-               "keys": [
-                "s"
-               ],
-               "key": "keys"
-              }
-             }
-            ]
-           },
-           {
-            "k": "row",
-            "p": {
-             "align": "center",
-             "gap": "xs",
-             "role": "omp.btn",
-             "title": "Allow once  Run it this time only · enter, y",
-             "tone": "accent",
-             "key": "once",
-             "actions": {
-              "click": "click"
-             }
-            },
-            "c": [
-             {
-              "k": "text",
-              "p": {
-               "text": "Allow once",
-               "key": "label"
-              }
-             },
-             {
-              "k": "kbd",
-              "p": {
-               "keys": [
-                "enter"
-               ],
-               "key": "keys"
-              }
-             }
-            ]
-           }
-          ]
+           "confirm": "scopes",
+           "frame": "inline",
+           "name": "bash",
+           "status": "ask",
+           "targetKind": "command",
+           "title": "Run",
+           "key": "approval"
+          }
          }
         ]
        }
@@ -6315,43 +6171,10 @@
        {
         "k": "col",
         "p": {
-         "gap": "md",
+         "gap": "sm",
          "key": "body"
         },
         "c": [
-         {
-          "k": "md",
-          "p": {
-           "role": "omp.ask.question",
-           "text": "Allow this command?",
-           "key": "question"
-          }
-         },
-         {
-          "k": "row",
-          "p": {
-           "align": "start",
-           "gap": "xs",
-           "key": "why"
-          },
-          "c": [
-           {
-            "k": "icon",
-            "p": {
-             "name": "shield",
-             "tone": "warning",
-             "key": "icon"
-            }
-           },
-           {
-            "k": "md",
-            "p": {
-             "text": "**Flagged** · force push",
-             "key": "text"
-            }
-           }
-          ]
-         },
          {
           "k": "code",
           "p": {
@@ -6365,147 +6188,36 @@
           }
          },
          {
-          "k": "row",
+          "k": "tool",
           "p": {
-           "align": "center",
-           "gap": "sm",
-           "role": "omp.actions",
-           "key": "actions"
-          },
-          "c": [
-           {
-            "k": "spacer",
-            "p": {
-             "grow": 1,
-             "key": "fill"
-            }
-           },
-           {
-            "k": "row",
-            "p": {
-             "align": "center",
-             "gap": "xs",
-             "role": "omp.btn",
-             "title": "Deny  Tell the agent not to run it · escape, n",
-             "key": "deny",
-             "actions": {
-              "click": "click"
-             }
-            },
-            "c": [
+           "ask": {
+            "allow": "Allow",
+            "deny": "Deny",
+            "scope": "once",
+            "scopes": [
              {
-              "k": "text",
-              "p": {
-               "text": "Deny",
-               "key": "label"
-              }
+              "id": "once",
+              "label": "Only this time"
              },
              {
-              "k": "kbd",
-              "p": {
-               "keys": [
-                "escape"
-               ],
-               "key": "keys"
-              }
-             }
-            ]
-           },
-           {
-            "k": "row",
-            "p": {
-             "align": "center",
-             "gap": "xs",
-             "role": "omp.btn",
-             "title": "Always allow  Remember this approval for every session · a",
-             "key": "always",
-             "actions": {
-              "click": "click"
-             }
-            },
-            "c": [
-             {
-              "k": "text",
-              "p": {
-               "text": "Always allow",
-               "key": "label"
-              }
+              "id": "session",
+              "label": "For this session"
              },
              {
-              "k": "kbd",
-              "p": {
-               "keys": [
-                "a"
-               ],
-               "key": "keys"
-              }
+              "id": "always",
+              "label": "Always allow"
              }
-            ]
+            ],
+            "text": "force push"
            },
-           {
-            "k": "row",
-            "p": {
-             "align": "center",
-             "gap": "xs",
-             "role": "omp.btn",
-             "title": "Allow for this session  Allow matching commands until the session ends · s",
-             "key": "session",
-             "actions": {
-              "click": "click"
-             }
-            },
-            "c": [
-             {
-              "k": "text",
-              "p": {
-               "text": "Allow for this session",
-               "key": "label"
-              }
-             },
-             {
-              "k": "kbd",
-              "p": {
-               "keys": [
-                "s"
-               ],
-               "key": "keys"
-              }
-             }
-            ]
-           },
-           {
-            "k": "row",
-            "p": {
-             "align": "center",
-             "gap": "xs",
-             "role": "omp.btn",
-             "title": "Allow once  Run it this time only · enter, y",
-             "tone": "accent",
-             "key": "once",
-             "actions": {
-              "click": "click"
-             }
-            },
-            "c": [
-             {
-              "k": "text",
-              "p": {
-               "text": "Allow once",
-               "key": "label"
-              }
-             },
-             {
-              "k": "kbd",
-              "p": {
-               "keys": [
-                "enter"
-               ],
-               "key": "keys"
-              }
-             }
-            ]
-           }
-          ]
+           "confirm": "scopes",
+           "frame": "inline",
+           "name": "bash",
+           "status": "ask",
+           "targetKind": "command",
+           "title": "Run",
+           "key": "approval"
+          }
          }
         ]
        }

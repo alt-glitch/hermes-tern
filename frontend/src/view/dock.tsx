@@ -23,6 +23,7 @@ import { type AutomationLine, automationNode, reconnectNode } from './automation
 import { queuedNode } from './queued.js'
 import { compact } from './time.js'
 import { todoPanelNode } from './todos.js'
+import { type DockTray, type TrayActions, trayNode } from './tray.js'
 import { waitingAgentsRow, workingRow } from './ui/live.js'
 import { pill } from './ui/pill.js'
 
@@ -39,6 +40,8 @@ export interface DockContext {
   readonly queue: DockQueue
   /** The status strip under the composer. */
   readonly status: StatusLine
+  /** Native Tern `omp.tray` cards over the composer when the `tray` feature is active. */
+  readonly tray?: DockTray | undefined
 }
 
 /**
@@ -110,7 +113,7 @@ export interface DockQueue {
 }
 
 /** What the dock's buttons and fields do. Bound once: none of them depends on the frame. */
-export interface DockActions {
+export interface DockActions extends TrayActions {
   /** Native editing: Tern replaced a range of the composer's text. */
   onEdit(ev: EditEvent): void
   /** Tern submitted text into the composer (`send` feature). */
@@ -195,31 +198,26 @@ export function dockNodes(cx: DockContext, on: DockActions): JSX.Element[] {
   if (cx.queue.rows.length) {
     nodes.push(queuedNode(cx.queue.rows, { discard: on.onQueueDiscard, edit: on.onQueueEdit, steer: cx.queue.canSteer ? on.onQueueSteer : undefined }))
   }
-
   if (p.todos?.open) {
     nodes.push(todoPanelNode(p.todos.list))
   }
-
   const reconnect = reconnectNode(p.reconnecting, cx.now)
-
   if (reconnect) {
     nodes.push(reconnect)
   }
-
   const automation = automationNode(p.automation && { ...p.automation, onGoal: on.onGoal, onLoop: on.onLoop }, cx.now, p.focused)
-
   if (automation) {
     nodes.push(automation)
   }
-
+  const tray = cx.tray ? trayNode(cx.tray, on) : null
   const pills = [
     // While a turn runs the todo pill rides the working line instead.
     p.todos && !busy ? todosPillNode(p.todos, on.onTodos, p.focused === 'todos') : null,
-    p.agents ? agentsPill(p.agents, on.onAgents, p.focused === 'agents') : null,
-    p.shells && (p.shells.running || p.shells.exited) ? shellsPill(p.shells, on.onShells, p.focused === 'shells') : null,
+    // When Tern's native `omp.tray` is active, it carries agents and background shells directly.
+    !tray && p.agents ? agentsPill(p.agents, on.onAgents, p.focused === 'agents') : null,
+    !tray && p.shells && (p.shells.running || p.shells.exited) ? shellsPill(p.shells, on.onShells, p.focused === 'shells') : null,
     p.prs ? prsPillNode(p.prs, on.onPrs, p.focused === 'prs') : null
   ].filter(n => n !== null)
-
   if (pills.length) {
     nodes.push(
       <row key="agents" role="omp.hud">
@@ -228,9 +226,10 @@ export function dockNodes(cx: DockContext, on: DockActions): JSX.Element[] {
       </row>
     )
   }
-
-  nodes.push(composerNode(cx, on))
-  nodes.push(statusLine(cx, on))
+  if (tray) {
+    nodes.push(tray)
+  }
+  nodes.push(composerNode(cx, on), statusLine(cx, on))
 
   return nodes
 }
@@ -514,6 +513,7 @@ function composerNode(cx: DockContext, on: DockActions): JSX.Element {
           placeholder={cx.composer.placeholder}
           sendable={cx.composer.ready}
           text={draft.text}
+          {...optional('typeahead', !cx.composer.ready || undefined)}
         />
       </row>
       <row align="center" gap="sm" key="bar" role="omp.composer.bar">

@@ -12,7 +12,7 @@ goes to the session's viewers as the event ``plugin.hermes-tern.figures.checked`
 ``{"results": [{"ok": true} | {"ok": false, "error": "...", "line": 3}, ...]}`` in the request's order,
 or ``{"unavailable": "<why>"}`` when mermaid cannot be checked here.
 
-Tern draws mermaid with merman (merman-render 0.8.0 against Mermaid 12.1.0 in Tern 0.9.5), so the
+Tern draws mermaid with merman (merman-render 0.9.2 against Mermaid 12 in Tern 0.9.41), so the
 check is merman's own parser. merman is not a dependency of the plugin: it has wheels for macOS
 arm64, Linux x86_64 (glibc 2.35+) and Windows only, and a dependency the platform has no wheel for
 would fail Hermes' whole dependency sync. Without it in the gateway's interpreter, this file runs as a
@@ -40,7 +40,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-MERMAN = "merman==0.8.0"
+MERMAN = "merman==0.9.2"
 # A first run downloads the 8 MB wheel.
 UV_TIMEOUT_S = 120
 REEXEC = "HERMES_TERN_FIGURE_CHECK_REEXEC"

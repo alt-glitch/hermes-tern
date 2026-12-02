@@ -11,6 +11,7 @@ import type { GatewayClient } from '@hermes/shared/gateway-client'
 import { agentName } from '../agents/rows.js'
 import type { Hud, SheetPill } from '../chrome/hud.js'
 import type { Sidebar } from '../chrome/sidebar.js'
+import { trayActions, type TrayState } from '../chrome/tray.js'
 import { copyToClipboard } from '../clipboard.js'
 import type { SessionHostCx } from '../commands/host.js'
 import { CommandCatalog } from '../commands/resolve.js'
@@ -80,6 +81,7 @@ export interface ActionsCx {
   readonly media: Media
   readonly connect: ConnectWatcher
   readonly sidebar: Sidebar
+  readonly tray: TrayState
   /** Timers with no field of their own (a compaction's summary read). */
   readonly timers: Disposables
   /** The last lone Esc and the first Ctrl+C of a quit, for the double presses. */
@@ -147,6 +149,13 @@ export class AppActions {
         changed()
       },
       onTodos: () => cx.hud.toggleTodos(),
+      ...trayActions({
+        agents: chat.agents,
+        openAgents: id => openAgents(chat, id ? { id, watch: true } : undefined),
+        openProcess: id => openBackground(chat, id),
+        processes: chat.processes,
+        tray: cx.tray
+      }),
       onUndo: () => {
         composer.undo()
         changed()

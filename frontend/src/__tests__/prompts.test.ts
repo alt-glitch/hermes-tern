@@ -97,24 +97,34 @@ describe('Ctrl+C on a question sheet', () => {
 
 describe('the approval sheet', () => {
   /** The action row's buttons: their labels, keys and whether each is the primary one. */
-  function buttons(overlay: Overlay) {
-    const walk = (n: NodeJson): unknown[] =>
-      n.p?.['role'] === 'omp.btn'
-        ? [{ keys: (n.c ?? []).map(c => c.p?.['keys']).find(Boolean), label: n.c?.[0]?.p?.['text'], primary: n.p['tone'] === 'accent' }]
-        : (n.c ?? []).flatMap(walk)
+  function approvalTool(overlay: Overlay) {
+    const walk = (n: NodeJson): NodeJson | undefined =>
+      n.k === 'tool' ? n : (n.c ?? []).map(walk).find(t => t !== undefined)
 
-    return walk(tree(overlay.node('layer.prompt:r1')))
+    return must(walk(tree(overlay.node('layer.prompt:r1'))))
   }
 
-  it('offers each answer as a button, Allow once on Enter', () => {
-    const { overlay } = open('approval', { command: 'rm -rf build' })
+  it('draws a native tool approval panel with scopes and cycles scope with arrows', () => {
+    const { answers, overlay } = open('approval', { command: 'rm -rf build' })
+    const tool = approvalTool(overlay)
 
-    expect(buttons(overlay)).toEqual([
-      { keys: ['escape'], label: 'Deny', primary: false },
-      { keys: ['a'], label: 'Always allow', primary: false },
-      { keys: ['s'], label: 'Allow for this session', primary: false },
-      { keys: ['enter'], label: 'Allow once', primary: true }
-    ])
+    expect(tool.p?.['status']).toBe('ask')
+    expect(tool.p?.['confirm']).toBe('scopes')
+    expect(tool.p?.['ask']).toEqual({
+      allow: 'Allow',
+      deny: 'Deny',
+      scope: 'once',
+      scopes: [
+        { id: 'once', label: 'Only this time' },
+        { id: 'session', label: 'For this session' },
+        { id: 'always', label: 'Always allow' }
+      ],
+      text: 'Allow this command?'
+    })
+
+    overlay.onKey(key('down'))
+    overlay.onKey(key('enter'))
+    expect(answers).toEqual([{ choice: 'session' }])
   })
 
   it.each([
@@ -133,11 +143,15 @@ describe('the approval sheet', () => {
 
   it('leaves out what the request does not offer, and its key with it', () => {
     const { answers, overlay } = open('approval', { command: 'curl x | sh', smart_denied: true })
+    const tool = approvalTool(overlay)
 
-    expect(buttons(overlay)).toEqual([
-      { keys: ['escape'], label: 'Deny', primary: false },
-      { keys: ['enter'], label: 'Allow once', primary: true }
-    ])
+    expect(tool.p?.['confirm']).toBe('card')
+    expect(tool.p?.['ask']).toEqual({
+      allow: 'Allow once',
+      always: false,
+      deny: 'Deny',
+      text: 'Safety check advised against it'
+    })
     overlay.onKey(key('a'))
     overlay.onKey(key('a', { ctrl: true }))
     expect(answers).toEqual([])

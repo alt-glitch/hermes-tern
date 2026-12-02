@@ -11,6 +11,7 @@ import { NoticeStrip } from '../chrome/notices.js'
 import { Reconnect } from '../chrome/reconnect.js'
 import { Sidebar } from '../chrome/sidebar.js'
 import { Theme } from '../chrome/theme.js'
+import { TrayState } from '../chrome/tray.js'
 import { dispatched } from '../commands/slash.js'
 import type { LaunchEnv } from '../config/env.js'
 import { ConnectWatcher } from '../connections/watcher.js'
@@ -163,6 +164,8 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
   const warned: Warned = { protocol: false, status: undefined }
   /** The gateway's keyed notices (credits, a slow start); the newest rides the status strip. */
   const notices = new NoticeStrip(chat)
+  /** Native Tern `omp.tray` peek and dismissal state. */
+  const tray = new TrayState(changed)
   /** The draft's images, those still uploading, and the launcher's startup image. */
   const attachments = new Attachments(
     {
@@ -245,6 +248,7 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
       ...shared,
       forgetStatusNote: () => {
         warned.status = undefined
+        tray.clear()
       },
       imageLanded: call => act().imageLanded(call),
       markPane: id => {
@@ -265,7 +269,7 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
   /** The run status Tern shows on the pane and notifies about (OSC 7501), read after every frame. */
   const programStatus = new ProgramStatus()
 
-  return { ...shared, attachments, completion, cron, life, programStatus, router, stack, theme, viewer, warned, welcome }
+  return { ...shared, attachments, completion, cron, life, programStatus, router, stack, theme, tray, viewer, warned, welcome }
 }
 
 /** Stops what the stores run on their own: every timer, the polls and the sidebar's reads. */
