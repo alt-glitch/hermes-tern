@@ -6,7 +6,7 @@
       "name": "hermes-tern-frontend",
       "dependencies": {
         "@hermes/shared": "file:.hermes-src/apps/shared",
-        "@stencil-hq/tern": "0.1.0",
+        "@stencil-hq/tern": "0.2.0",
         "zod": "4.4.3",
       },
       "devDependencies": {
@@ -144,7 +144,7 @@
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
-    "@stencil-hq/tern": ["@stencil-hq/tern@0.1.0", "", {}, "sha512-CVwFMnlDcLzU9NeILdpaE3jlxMgiHbKuJr3RJ4cvnBZKT03gItIuO57JvSALEbwW03bXHlfCx24u+qgDXtzJZg=="],
+    "@stencil-hq/tern": ["@stencil-hq/tern@0.2.0", "", {}, "sha512-yPHByMKANO4618AsN20f8kanmaSLQiozpBJYV/hoDY3q3BTLCdX+fVc2LNF3lN/iNASJ1TCxutl5YjvDQ5jnOw=="],
 
     "@types/chai": ["@types/chai@5.2.3", "", { "dependencies": { "@types/deep-eql": "*", "assertion-error": "^2.0.1" } }, "sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA=="],
 

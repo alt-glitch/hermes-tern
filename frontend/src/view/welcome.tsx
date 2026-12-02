@@ -9,9 +9,15 @@ export interface WelcomeContext {
   version: string
 }
 
-/** The session's opening card: logo lockup and version. */
+let lastWelcome: { key: string; logo: string | undefined; node: JSX.Element; version: string } | undefined
+
+/** The session's opening card: logo lockup and version (memoized while logo and version are unchanged). */
 export function welcomeNode(key: string, cx: WelcomeContext): JSX.Element {
-  return (
+  if (lastWelcome && lastWelcome.key === key && lastWelcome.logo === cx.logo && lastWelcome.version === cx.version) {
+    return lastWelcome.node
+  }
+
+  const node = (
     <card key={key} role="omp.welcome">
       <row align="center" gap="md" key="lockup" role="omp.welcome.lockup">
         {cx.logo ? <image alt="Hermes" blob={cx.logo} h={52} key="logo" role="omp.welcome.logo" w={52} /> : null}
@@ -24,4 +30,7 @@ export function welcomeNode(key: string, cx: WelcomeContext): JSX.Element {
       </row>
     </card>
   )
+  lastWelcome = { key, logo: cx.logo, node, version: cx.version }
+
+  return node
 }

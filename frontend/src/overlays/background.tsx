@@ -145,7 +145,10 @@ export function openBackground(host: BackgroundHost, at?: string | { tab: 'cron'
   }
 
   const handlers = Object.fromEntries(
-    Object.entries(SHEET_CLICKS).map(([id, action]) => [id, (ev: { value?: string }) => click(action(ev))])
+    Object.entries(SHEET_CLICKS).map(([id, action]) => [
+      id,
+      (ev: { value?: unknown }) => click(action(typeof ev.value === 'string' ? { value: ev.value } : {}))
+    ])
   )
 
   const overlay: Overlay = {

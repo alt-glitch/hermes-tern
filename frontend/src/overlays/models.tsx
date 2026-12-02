@@ -287,7 +287,7 @@ export function openModelPicker(host: ModelsHost) {
             },
             retry: () => void load(),
             scope: ev => {
-              scope = ev.value ?? ALL
+              scope = typeof ev.value === 'string' ? ev.value : ALL
               host.changed()
             },
             strip: ev => {

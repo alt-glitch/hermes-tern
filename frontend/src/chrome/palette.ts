@@ -1,59 +1,50 @@
-// The program palette (the `t` verb) for each theme mode. A `t` replaces the previous palette
-// whole and an empty one leaves every token to Tern, so:
+// The theme stylesheet (`hermes-theme`, sent via the `s` verb) for each `/theme` mode. A `null`
+// sheet removes it so Tern's own theme colors everything; a non-null sheet overrides Tern's CSS
+// custom properties on `[data-surface='omp.session']` with `light-dark(...)`:
 //
 // - `tern` (the default) sends nothing: the user's Tern theme colors everything, light and dark.
-// - `nous` is the Nous look (video-lab taste): bone ink, quiet grays, blue links, and gold kept
-//   for the few accent moments (a finished agent, the selected row), never for text at large.
+// - `nous` is the Nous look (video-lab taste): bone ink, quiet grays, and gold kept for the few
+//   accent moments (a finished agent, the selected row), never for text at large.
 // - `skin` takes the Hermes skin's semantic colors only (accent, success, warning, error).
 //   Muted and dim text stay Tern's: Hermes derives them from the accent, which turned every
 //   secondary line gold.
 
 import type { HermesSkin } from '@hermes/shared/skin'
-import type { Palette } from '@stencil-hq/tern'
 
 import { skinColors, type SkinSemantics } from '../hermes/theme.js'
 import type { ThemeMode } from '../settings.js'
 
-type Tokens = Record<string, string>
+/** The named stylesheet carrying `/theme` overrides on the surface. */
+export const THEME_STYLESHEET = 'hermes-theme'
 
-const NOUS: { dark: Tokens; light: Tokens } = {
-  dark: {
-    accent: '#F5B820',
-    dim: '#77746D',
-    error: '#E5484D',
-    mdLink: '#7A9CFF',
-    muted: '#9A968C',
-    selectedBg: '#26262A',
-    statusLinePath: '#9A968C',
-    text: '#EDE8DC'
-  },
-  light: {
-    accent: '#956E00',
-    dim: '#8A867C',
-    error: '#C93C42',
-    mdLink: '#2F5BD8',
-    muted: '#6B675E',
-    statusLinePath: '#6B675E'
-  }
+type Vars = Record<string, string>
+
+const HEX = /^#[0-9a-f]{3,8}$/i
+
+const NOUS_VARS: Vars = {
+  '--accent': 'light-dark(#956E00, #F5B820)',
+  '--accent-ink': 'light-dark(#956E00, #F5B820)',
+  '--bad': 'light-dark(#C93C42, #E5484D)',
+  '--sf-c-accent': 'light-dark(#956E00, #F5B820)',
+  '--sf-c-error': 'light-dark(#C93C42, #E5484D)',
+  '--t1': 'light-dark(#1B1C20, #EDE8DC)',
+  '--t2': 'light-dark(#6B675E, #9A968C)',
+  '--t3': 'light-dark(#8A867C, #77746D)'
 }
 
-/** The palette `mode` sends; `skin` only matters in `skin` mode. */
-export function paletteFor(mode: ThemeMode, skin: HermesSkin | undefined): Palette {
+/** The CSS sheet `mode` sends (`null` in `tern` mode to remove overrides); `skin` only matters in `skin` mode. */
+export function themeCss(mode: ThemeMode, skin: HermesSkin | undefined): string | null {
   if (mode === 'nous') {
-    return { dark: NOUS.dark, light: NOUS.light, name: { dark: 'nous', light: 'nous' } }
+    return formatSheet(NOUS_VARS)
   }
 
   if (mode === 'skin' && skin) {
-    const name = skin.name || 'default'
+    const vars = skinVars(resolve(skin, 'light'), resolve(skin, 'dark'))
 
-    return {
-      dark: semantic(resolve(skin, 'dark')),
-      light: semantic(resolve(skin, 'light')),
-      name: { dark: name, light: name }
-    }
+    return Object.keys(vars).length ? formatSheet(vars) : null
   }
 
-  return { dark: {}, light: {}, name: { dark: 'tern', light: 'tern' } }
+  return null
 }
 
 /** The skin's colors for one polarity: the overlay a skin authors for that polarity wins over its base colors. */
@@ -61,23 +52,49 @@ function resolve(skin: HermesSkin, polarity: 'dark' | 'light'): SkinSemantics {
   return skinColors({ ...skin.colors, ...(polarity === 'light' ? skin.light_colors : skin.dark_colors) }, polarity)
 }
 
-function semantic(c: SkinSemantics): Tokens {
-  const out: Tokens = {
-    accent: c.accent,
-    borderAccent: c.accent,
-    error: c.error,
-    mdListBullet: c.accent,
-    statusLineModel: c.accent,
-    success: c.ok,
-    warning: c.warn
+function pair(light: string | undefined, dark: string | undefined): string | undefined {
+  const l = light && HEX.test(light) ? light : undefined
+  const d = dark && HEX.test(dark) ? dark : undefined
+
+  return l && d ? `light-dark(${l}, ${d})` : (d ?? l)
+}
+
+function skinVars(light: SkinSemantics, dark: SkinSemantics): Vars {
+  const out: Vars = {}
+  const accent = pair(light.accent, dark.accent)
+  const ok = pair(light.ok, dark.ok)
+  const warn = pair(light.warn, dark.warn)
+  const error = pair(light.error, dark.error)
+
+  if (accent) {
+    out['--accent'] = accent
+    out['--accent-ink'] = accent
+    out['--sf-c-accent'] = accent
   }
 
-  // Tern reads #rrggbb (and #rgb); drop anything an ANSI fallback produced.
-  for (const key in out) {
-    if (!/^#[0-9a-f]{3,8}$/i.test(out[key] ?? '')) {
-      delete out[key]
-    }
+  if (ok) {
+    out['--ok'] = ok
+    out['--sf-c-success'] = ok
+  }
+
+  if (warn) {
+    out['--warn'] = warn
+    out['--sf-c-warning'] = warn
+  }
+
+  if (error) {
+    out['--bad'] = error
+    out['--sf-c-error'] = error
   }
 
   return out
+}
+
+function formatSheet(vars: Vars): string {
+  const body = Object.entries(vars)
+    .map(([k, v]) => `  ${k}: ${v} !important;`)
+    .join('\n')
+
+  // Scoped TSP sheets prepend `[data-scope=...]` as an ancestor, so `*` targets every element inside the surface.
+  return `* {\n${body}\n}\n`
 }

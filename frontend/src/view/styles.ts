@@ -144,16 +144,39 @@ export const STYLES = css`
     opacity: 0.85;
   }
 
-  /* The status strip under everything (hermes-for-tern's console bar): one quiet mono line, the
-     brand in the accent, the send or stop key the strongest thing on it. */
-  [data-role='hermes.statusline'] {
-    margin-top: 6px !important;
+  /* Suppress Tern's omp-branded π intro shader over Hermes' PNG logo and the horizon band behind
+     the wordmark/version, while preserving Tern Reader's centered starting composer (.sf-fresh). */
+  [data-role='omp.welcome'] [data-role='omp.welcome.logo']::after {
+    display: none !important;
+    background-image: none !important;
+    animation: none !important;
+  }
+
+  [data-role='omp.welcome'] .sf-slot::before,
+  [data-role='omp.welcome'] .sf-slot::after {
+    display: none !important;
+    background-image: none !important;
+    animation: none !important;
+  }
+
+  /* The status strip under the composer: one quiet mono line, transparent and aligned to the
+     composer width in Reader (--rd-composer) and full width in Console/Spine (100% fallback). */
+  .sf-status[data-role='hermes.statusline'] {
+    height: 20px;
+    margin: 2px auto 8px !important;
+    padding: 0 16px;
+    width: 100%;
+    max-width: var(--rd-composer, 100%);
+    box-sizing: border-box;
+    background: none !important;
+    box-shadow: none !important;
+    border: none !important;
     font: 400 11.5px/20px var(--mono) !important;
     color: var(--t3) !important;
   }
 
   [data-role='hermes.statusline.brand'] {
-    color: var(--sf-p-accent, var(--sf-c-accent)) !important;
+    color: var(--sf-c-accent) !important;
     font-weight: 600 !important;
   }
 
@@ -193,7 +216,7 @@ export const STYLES = css`
   [data-role='hermes.streak'] {
     height: 1px;
     margin: 0 18px -1px;
-    background-image: linear-gradient(to right, transparent, var(--sf-p-accent, var(--accent)), transparent);
+    background-image: linear-gradient(to right, transparent, var(--accent), transparent);
     background-size: 30% 100%;
     background-repeat: no-repeat;
     animation: hermes-streak 1.8s ease-in-out infinite alternate;
@@ -346,9 +369,9 @@ export const STYLES = css`
   }
 
   :is([data-role='hermes.connect.open'], [data-role='hermes.connect.approve'], [data-role='hermes.connect.retry']) {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sf-p-accent, var(--sf-c-accent)) 35%, transparent);
-    background: color-mix(in srgb, var(--sf-p-accent, var(--sf-c-accent)) 10%, transparent);
-    color: var(--sf-p-accent, var(--sf-c-accent)) !important;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sf-c-accent) 35%, transparent);
+    background: color-mix(in srgb, var(--sf-c-accent) 10%, transparent);
+    color: var(--sf-c-accent) !important;
   }
 
   [data-role='hermes.connect.continue'] {
@@ -369,7 +392,7 @@ export const STYLES = css`
   }
 
   :is([data-role='hermes.connect.open'], [data-role='hermes.connect.approve'], [data-role='hermes.connect.retry'], [data-role='hermes.connect.continue']):hover {
-    background: color-mix(in srgb, var(--sf-p-accent, var(--sf-c-accent)) 18%, transparent);
+    background: color-mix(in srgb, var(--sf-c-accent) 18%, transparent);
   }
 
   [data-role='hermes.connect.skip']:hover {
@@ -480,7 +503,7 @@ export const STYLES = css`
 
   /* A pill holding the keys (Down from an empty prompt): ringed in the accent, without the pick mark's side bar. */
   .sf-row[data-role='omp.hud.pill'][data-mark='pick'] {
-    box-shadow: inset 0 0 0 1px var(--sf-p-accent, var(--accent)) !important;
+    box-shadow: inset 0 0 0 1px var(--accent) !important;
     color: var(--t1) !important;
   }
 
@@ -541,7 +564,7 @@ export const STYLES = css`
   }
 
   .sf-row[data-role='hermes.automation.item'][data-mark='pick'] {
-    box-shadow: inset 0 0 0 1px var(--sf-p-accent, var(--accent)) !important;
+    box-shadow: inset 0 0 0 1px var(--accent) !important;
   }
 
   .sf-row[data-role='hermes.automation.item'][data-mark='pick']::after {
@@ -599,6 +622,33 @@ export const STYLES = css`
 
   .sf-row[data-role='omp.tool.process']:hover {
     background: var(--l1);
+  }
+
+  /* Keep agent rows (solo or inside cards) constrained to the chat measure so long goals truncate
+     instead of pushing the card past the right edge of the column. */
+  .sf-agent {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+
+  .sf-agent > .sf-agent-row {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+
+  .sf-agent > .sf-agent-row > .sf-agent-task {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* A one-agent delegation: the agent's own row as one soft tile, a click opening the agent. */

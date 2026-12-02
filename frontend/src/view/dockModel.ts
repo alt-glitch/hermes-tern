@@ -62,21 +62,29 @@ export function isModal(overlays: readonly Pick<Overlay, 'modal'>[]): boolean {
   return overlays.at(-1)?.modal === true
 }
 
+/** Per-frame values shared between `shownPills` and `dockModel` so a frame scans the transcript once. */
+export interface FrameReads {
+  readonly runningAgents?: ReturnType<DockSources['agents']['running']>
+  readonly currentTodos?: ReturnType<DockSources['transcript']['currentTodos']>
+}
+
 /** The agent's todo list while it matters: a turn runs, or something on it is still open. */
-export function shownTodos(src: Pick<DockSources, 'activity' | 'transcript'>): Todo[] | undefined {
-  return todos(src.transcript.currentTodos(), Boolean(src.activity.busy))
+export function shownTodos(src: Pick<DockSources, 'activity' | 'transcript'>, cached?: FrameReads): Todo[] | undefined {
+  return todos(cached && 'currentTodos' in cached ? cached.currentTodos : src.transcript.currentTodos(), Boolean(src.activity.busy))
 }
 
 /** The pills above the composer at `now`, left to right: what the pill keys move over. */
-export function shownPills(src: PillReads, now: number): Pill[] {
+export function shownPills(src: PillReads, now: number, cached?: FrameReads): Pill[] {
+  const agents = cached?.runningAgents ?? src.agents.running()
+
   return pills({
-    agents: src.agents.running().length,
+    agents: agents.length,
     busy: Boolean(src.activity.busy),
     goal: Boolean(src.automation.goal),
     loop: Boolean(src.automation.loop(now)),
     prs: src.prs.entries().length,
     shells: src.processes.recent(now).length,
-    todos: shownTodos(src)
+    todos: shownTodos(src, cached)
   })
 }
 
@@ -103,15 +111,16 @@ export function dockActivity(a: DockSources['activity'], agents: readonly { read
 }
 
 /** The dock at `now`, from what the stores hold. */
-export function dockModel(src: DockSources, now: number): DockContext {
+export function dockModel(src: DockSources, now: number, cached?: FrameReads): DockContext {
   const { info, usage } = src.session
   const modal = isModal(src.overlays)
   const used = usage?.context_used ?? 0
   const max = usage?.context_max ?? 0
-  const list = shownTodos(src)
+  const list = shownTodos(src, cached)
+  const running = cached?.runningAgents ?? src.agents.running()
 
   return {
-    activity: dockActivity(src.activity, src.agents.running().filter(a => !a.depth)),
+    activity: dockActivity(src.activity, running.filter(a => !a.depth)),
     composer: {
       attachments: src.attachments.chips(),
       draft: src.composer,
@@ -121,7 +130,7 @@ export function dockModel(src: DockSources, now: number): DockContext {
     },
     now,
     pills: {
-      agents: src.agents.running().length,
+      agents: running.length,
       automation: { goal: src.automation.goal, loop: src.automation.loop(now), loopOwner: src.automation.loopSnapshot },
       focused: modal ? undefined : src.hud.focused,
       prs: prsPill(src.prs.entries()),
