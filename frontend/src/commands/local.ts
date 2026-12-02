@@ -94,8 +94,8 @@ const COMMANDS: readonly LocalCommand[] = [
   {
     name: 'model',
     run: async (host, arg) => {
-      if (!arg) {
-        return openModelPicker(host)
+      if (!arg || arg.trim() === '--global') {
+        return openModelPicker(host, arg.trim() === '--global')
       }
 
       const r = await switchModel(host, arg)
