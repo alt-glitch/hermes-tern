@@ -126,7 +126,10 @@ export function openAgents(host: AgentsSheetHost, focus?: { id: string; watch?: 
   }
 
   const handlers = Object.fromEntries(
-    Object.entries(HUB_CLICKS).map(([id, action]) => [id, (ev: { value?: string }) => click(action(ev))])
+    Object.entries(HUB_CLICKS).map(([id, action]) => [
+      id,
+      (ev: { value?: unknown }) => click(action(typeof ev.value === 'string' ? { value: ev.value } : {}))
+    ])
   )
 
   const overlay: Overlay = {

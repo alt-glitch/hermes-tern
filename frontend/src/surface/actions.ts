@@ -66,7 +66,7 @@ const isActionName = (act: string): act is ActionName => Object.hasOwn(ACTIONS, 
 
 /** Runs a Tern event no node handler took: an action with a value, or the composer's focus. */
 export function onTernEvent(ev: TspEvent, cx: ActionCx) {
-  if (ev.ev === 'action' && ev.value && isActionName(ev.act)) {
+  if (ev.ev === 'action' && typeof ev.value === 'string' && ev.value && isActionName(ev.act)) {
     return ACTIONS[ev.act](ev.value, cx)
   }
 

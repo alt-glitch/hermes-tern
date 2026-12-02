@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import threading
 from pathlib import Path
 
 import pytest
 
-from hermes_tern_plugin.backend.gateway import figure_check, render_hints
+from hermes_tern_plugin.backend.gateway import figure_check, render_hints, viewers
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,7 +20,17 @@ def test_the_section_is_for_sessions_the_tern_frontend_created():
     assert "```mermaid" in text and "against /work/repo;" in text
     for client in ("", "desktop", "hermes-tern-other"):
         assert render_hints.section({"session_id": "s1", "client": client, "cwd": "/work/repo"}) == ""
-    assert len(render_hints.PROMPT) < 4000
+    assert render_hints.section({"session_id": "s1", "client": "hermes-tern", "source": "subagent"}) == ""
+    assert len(render_hints.PROMPT) < 2600
+
+
+def test_the_section_reaches_a_resumed_non_tern_session_viewed_in_tern():
+    viewers.set_viewer({"pid": os.getpid()}, session_id="s-resumed")
+    try:
+        text = render_hints.section({"session_id": "s-resumed", "client": "desktop", "cwd": "/work/repo"})
+        assert "```mermaid" in text and "against /work/repo;" in text
+    finally:
+        viewers.clear_viewer({"pid": os.getpid()}, session_id="s-resumed")
 
 
 @pytest.fixture(scope="module")

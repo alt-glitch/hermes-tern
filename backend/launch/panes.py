@@ -35,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 # Pane files and claims of dead processes older than this are removed.
 STALE_S = 30 * 24 * 3600
+# Prune at most once per hour so startup does not scan every pane file on every launch.
+PRUNE_INTERVAL_S = 3600
 
 
 def _read(path: Path) -> Optional[dict[str, Any]]:
@@ -73,11 +75,17 @@ def _real(path: Any) -> str:
 
 def _prune(folder: Path, now: float) -> None:
     """Removes pane files and claims whose process died long ago: a pane's id is never reused."""
+    stamp = folder / ".pruned"
+    with contextlib.suppress(OSError):
+        if now - stamp.stat().st_mtime < PRUNE_INTERVAL_S:
+            return
     for path in [*folder.glob("*.json"), *folder.glob("claims/*.json")]:
         data = _read(path) or {}
         with contextlib.suppress(OSError, TypeError, ValueError):
             if not processes.running(data.get("pid")) and now - float(data.get("updated_at") or path.stat().st_mtime) > STALE_S:
                 path.unlink()
+    with contextlib.suppress(OSError):
+        stamp.touch()
 
 
 def _restorable(pane: str, folder: Path, cwd: str) -> Optional[str]:

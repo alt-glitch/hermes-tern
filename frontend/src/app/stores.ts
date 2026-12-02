@@ -259,7 +259,7 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
     })
   )
   /** Whose colors the surface wears, and the gateway's skin. */
-  const theme = new Theme({ palette: palette => surface().palette(palette), settings }, saved.theme ?? 'tern')
+  const theme = new Theme({ settings, stylesheet: (name, css) => surface().stylesheet(name, css) }, saved.theme ?? 'tern')
   const completion = new Completion(chat, gw, () => session.ref.live)
   const welcome: WelcomeContext = { version: version && version !== 'unknown' ? `v${version}` : '' }
   /** The run status Tern shows on the pane and notifies about (OSC 7501), read after every frame. */

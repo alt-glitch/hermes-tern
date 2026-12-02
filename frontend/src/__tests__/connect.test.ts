@@ -1,10 +1,16 @@
 // The gateway connection: `hermes gateway attach --json` per dial (hermes/connect.ts), and the
 // skin colors tern derives itself (hermes/theme.ts).
 
+import { chmodSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
-import { AttachError, attachGateway, type Ran, terminalAttachFailure } from '../hermes/connect.js'
+import { AttachError, attachGateway, directAttach, type Ran, terminalAttachFailure } from '../hermes/connect.js'
 import { skinColors } from '../hermes/theme.js'
+import { parseJson, record } from '../wire/json.js'
 
 const HERMES = ['/py', '-I', '-c', 'boot'] as const
 
@@ -65,6 +71,63 @@ describe('attachGateway', () => {
 
     const garbled = attachGateway(HERMES, runner({ stdout: 'not json' }).run)
     await expect(garbled(true, false)).rejects.toThrow('hermes gateway attach exited 0')
+  })
+})
+
+describe('directAttach', () => {
+  it.skipIf(process.platform === 'win32')('resolves a running POSIX gateway and mints a ticket over gateway.sock, falling back when update-fenced', async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'ht-sock-')))
+    chmodSync(home, 0o700)
+    const sockPath = join(home, 'gateway.sock')
+    let fenced = false
+    const seenVerbs: string[] = []
+    const server = createServer(conn => {
+      let buf = ''
+      conn.setEncoding('utf8')
+      conn.on('data', chunk => {
+        buf += chunk
+        const nl = buf.indexOf('\n')
+        if (nl === -1) return
+        const req = record(parseJson(buf.slice(0, nl)))
+        const verb = typeof req?.['verb'] === 'string' ? req['verb'] : ''
+        seenVerbs.push(verb)
+        const result =
+          verb === 'resolve-profile'
+            ? {
+                attachable: true,
+                endpoint: {
+                  instance_id: 'inst-sock',
+                  profile_id: home,
+                  ticket_protocol_prefix: 'hermes-gateway-ticket.',
+                  ws_protocol: 'hermes-gateway-v1',
+                  ws_url: 'ws://127.0.0.1:9123/api/ws'
+                },
+                resolve_protocol: 1,
+                update_fenced: fenced
+              }
+            : { instance_id: 'inst-sock', profile_id: home, runtime_protocol: 1, ticket: 'tok-fast' }
+        conn.end(`${JSON.stringify({ id: req?.['id'], ok: true, protocol: 1, result })}\n`)
+      })
+    })
+    await new Promise<void>(resolve => server.listen(sockPath, resolve))
+    chmodSync(sockPath, 0o600)
+
+    try {
+      const grant = await directAttach({ HERMES_HOME: home })
+      expect(grant).toEqual({
+        instance_id: 'inst-sock',
+        profile_id: home,
+        protocols: ['hermes-gateway-v1', 'hermes-gateway-ticket.tok-fast'],
+        url: 'ws://127.0.0.1:9123/api/ws'
+      })
+      expect(seenVerbs).toEqual(['resolve-profile', 'session-ticket'])
+
+      fenced = true
+      expect(await directAttach({ HERMES_HOME: home })).toBeNull()
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()))
+      rmSync(home, { force: true, recursive: true })
+    }
   })
 })
 

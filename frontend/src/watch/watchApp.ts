@@ -13,7 +13,7 @@ import type { AnyGatewayEvent } from '@hermes/shared/gateway-types'
 import { agentNode } from '../agents/agentRow.js'
 import { isRunning } from '../agents/rows.js'
 import { SubagentTranscript } from '../agents/transcript.js'
-import { paletteFor } from '../chrome/palette.js'
+import { THEME_STYLESHEET, themeCss } from '../chrome/palette.js'
 import { errorText } from '../core/errors.js'
 import { subagentKey } from '../core/ids.js'
 import { Poller } from '../core/poller.js'
@@ -116,7 +116,7 @@ export class WatchApp {
   async run(): Promise<number> {
     this.#surface = new SurfaceHost(this.#tern, this.#spec.name, STYLES)
     const theme = this.#settings.load().theme ?? 'tern'
-    this.#surface.palette(paletteFor(theme, undefined))
+    this.#surface.stylesheet(THEME_STYLESHEET, themeCss(theme, undefined))
     this.#gw.on('event', (ev: AnyGatewayEvent) => {
       if (ev.type === 'gateway.ready') {
         this.#ready = true
@@ -127,7 +127,7 @@ export class WatchApp {
       const skin = ev.type === 'gateway.ready' ? ev.payload?.skin : ev.type === 'skin.changed' ? ev.payload : undefined
 
       if (skin) {
-        this.#surface.palette(paletteFor(theme, skin))
+        this.#surface.stylesheet(THEME_STYLESHEET, themeCss(theme, skin))
       }
     })
     this.#gw.drain()

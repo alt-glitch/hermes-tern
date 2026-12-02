@@ -1,22 +1,21 @@
 // Whose colors the surface wears (`/theme`): the mode settings.json keeps, and the skin the gateway
-// last reported, which only the `skin` mode wears. palette.ts maps the pair to Tern's palette.
+// last reported, which only the `skin` mode wears. palette.ts turns the pair into a CSS stylesheet.
 
 import type { SkinPayload } from '@hermes/shared/gateway-events'
-import type { Palette } from '@stencil-hq/tern'
 
 import type { SettingsSource, ThemeMode } from '../settings.js'
 
-import { paletteFor } from './palette.js'
+import { THEME_STYLESHEET, themeCss } from './palette.js'
 
 /** What the theme reaches of the app. */
 export interface ThemeHost {
-  /** Sends the palette to the surface (the `t` verb). */
-  palette(palette: Palette): void
+  /** Installs or removes a named CSS stylesheet on the surface (the `s` verb). */
+  stylesheet(name: string, css: string | null): void
   /** Where the mode is kept for the next launch. */
   readonly settings: Pick<SettingsSource, 'save'>
 }
 
-/** The theme mode and the gateway's skin, sent to the surface as one palette. */
+/** The theme mode and the gateway's skin, sent to the surface as one named stylesheet. */
 export class Theme {
   readonly #host: ThemeHost
   #mode: ThemeMode
@@ -34,9 +33,9 @@ export class Theme {
     return this.#mode
   }
 
-  /** Sends the palette of the mode and skin now. */
+  /** Sends the theme stylesheet of the mode and skin now (`null` removes overrides). */
   apply() {
-    this.#host.palette(paletteFor(this.#mode, this.#skin))
+    this.#host.stylesheet(THEME_STYLESHEET, themeCss(this.#mode, this.#skin))
   }
 
   /** The gateway's skin (gateway.ready, skin.changed); none keeps the last one. */
