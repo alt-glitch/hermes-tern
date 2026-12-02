@@ -1,40 +1,72 @@
-// The approval sheet: a dangerous command waits on the user's decision. The command and why it
-// was flagged, then one button per answer the request offers (deny, always, session, once).
+// The approval sheet: a dangerous command waits on the user's decision, rendered with Tern's native
+// `tool` approval panel (`status="ask"` with `confirm="scopes"` when session scope is offered, else
+// `confirm="card"`). Keyboard shortcuts (Enter/y/s/a/n/Esc/Ctrl+C and ↑/↓ for scopes) work alongside clicks.
 
 import type { ApprovalChoice, ApprovalResult } from '@hermes/shared/gateway-events'
+import type { ActionEvent, ToolAsk } from '@stencil-hq/tern'
 
 import type { Overlay, OverlayHost } from '../overlays/overlay.js'
-import { actionsRow } from '../view/ui/button.js'
 
-import { answerWith, isCtrlC, type Option, type Sending, sendingLine } from './ask.js'
+import { answerWith, isCtrlC, moved, type Sending, sendingLine } from './ask.js'
 import type { ApprovalPrompt } from './parse.js'
 import { promptKey } from './sheets.js'
 
-/** The approval's answers, one button each, in the order the action row shows them (Enter's last). */
-const APPROVALS = [
-  { detail: 'Tell the agent not to run it', id: 'deny', keys: ['escape'], label: 'Deny', typed: 'n' },
-  { detail: 'Remember this approval for every session', id: 'always', keys: ['a'], label: 'Always allow', typed: 'a' },
-  {
-    detail: 'Allow matching commands until the session ends',
-    id: 'session',
-    keys: ['s'],
-    label: 'Allow for this session',
-    typed: 's'
-  },
-  { detail: 'Run it this time only', id: 'once', keys: ['enter'], label: 'Allow once', typed: 'y' }
-] as const satisfies readonly (Omit<Option, 'id'> & { id: ApprovalChoice; keys: readonly string[]; typed: string })[]
+const ALLOW_SCOPES = [
+  { id: 'once', label: 'Only this time', typed: 'y' },
+  { id: 'session', label: 'For this session', typed: 's' },
+  { id: 'always', label: 'Always allow', typed: 'a' }
+] as const satisfies readonly { id: Exclude<ApprovalChoice, 'deny'>; label: string; typed: string }[]
+
+function isApprovalChoice(value: unknown, offered: readonly ApprovalChoice[]): value is ApprovalChoice {
+  return typeof value === 'string' && offered.some(c => c === value)
+}
 
 export function approvalOverlay(host: OverlayHost, prompt: ApprovalPrompt): Overlay {
-  const { description, req, smartDenied } = prompt
-  // What runs, as it runs: nothing is cut from the front.
-  const command = prompt.command
-  const choices = APPROVALS.filter(c => prompt.choices.includes(c.id))
+  const { command, description, req, smartDenied } = prompt
+  const scopes = ALLOW_SCOPES.filter(s => prompt.choices.includes(s.id))
+  const useScopes = prompt.choices.includes('session') && scopes.length > 1
+  const hasAlways = prompt.choices.includes('always')
   const key = promptKey(req.id)
   const sending: Sending = { busy: false, error: '' }
+  let selected = 0
 
   const answer = (choice: ApprovalChoice) => answerWith(host, overlay, req, sending, { choice } satisfies ApprovalResult)
   // After a refused answer, Esc closes the sheet unanswered: a retry may never land (a stale turn).
   const decline = () => (sending.error ? host.close(overlay) : answer('deny'))
+
+  const currentScope = (): ApprovalChoice => scopes[selected]?.id ?? (prompt.choices.includes('once') ? 'once' : 'deny')
+
+  const onAction = {
+    allow: (ev: ActionEvent) => answer(isApprovalChoice(ev.value, prompt.choices) ? ev.value : currentScope()),
+    ...(hasAlways ? { always: () => answer('always') } : {}),
+    deny: () => decline()
+  }
+
+  const askText = () => {
+    const prefix = smartDenied ? 'Safety check advised against it' : ''
+
+    if (prefix && description) {
+      return `${prefix} · ${description}`
+    }
+
+    return prefix || description || 'Allow this command?'
+  }
+
+  const buildAsk = (): ToolAsk =>
+    useScopes
+      ? {
+          allow: 'Allow',
+          deny: 'Deny',
+          scope: currentScope(),
+          scopes: scopes.map(s => ({ id: s.id, label: s.label })),
+          text: askText()
+        }
+      : {
+          allow: 'Allow once',
+          always: hasAlways ? 'Always allow' : false,
+          deny: 'Deny',
+          text: askText()
+        }
 
   const overlay: Overlay = {
     key,
@@ -42,29 +74,20 @@ export function approvalOverlay(host: OverlayHost, prompt: ApprovalPrompt): Over
     cancel: decline,
     node: () => (
       <overlay anchor="bottom" key={key} modal role="omp.overlay.ask" size="md">
-        <col gap="md" key="body">
-          <md key="question" role="omp.ask.question" text="Allow this command?" />
-          {description || smartDenied ? (
-            <row align="start" gap="xs" key="why">
-              <icon key="icon" name="shield" tone={smartDenied ? 'error' : 'warning'} />
-              <md
-                key="text"
-                text={`${smartDenied ? '**The safety check advised against it**' : '**Flagged**'}${description ? ` · ${description}` : ''}`}
-              />
-            </row>
-          ) : null}
+        <col gap="sm" key="body">
           {command ? <code key="command" lang="bash" max={{ h: '12lines' }} text={command} wrap /> : null}
+          <tool
+            ask={buildAsk()}
+            confirm={useScopes ? 'scopes' : 'card'}
+            frame="inline"
+            key="approval"
+            name="bash"
+            onAction={onAction}
+            status="ask"
+            targetKind="command"
+            title="Run"
+          />
           {sendingLine(sending)}
-          {actionsRow(
-            choices.map(c => ({
-              hint: `${c.detail} · ${c.id === 'deny' ? 'escape, n' : c.id === 'once' ? 'enter, y' : c.typed}`,
-              key: c.id,
-              keys: [...c.keys],
-              label: c.label,
-              onClick: () => answer(c.id),
-              ...(c.id === 'once' ? { kind: 'primary' as const } : {})
-            }))
-          )}
         </col>
       </overlay>
     ),
@@ -72,12 +95,37 @@ export function approvalOverlay(host: OverlayHost, prompt: ApprovalPrompt): Over
       if (isCtrlC(k) || k.name === 'escape') {
         decline()
       } else if (k.name === 'enter') {
-        answer(choices.some(c => c.id === 'once') ? 'once' : 'deny')
-      } else if (!k.ctrl && !k.meta && !k.alt) {
-        const typed = choices.find(c => c.typed === k.name)
+        answer(currentScope())
+      } else if (useScopes && scopes.length > 1) {
+        const next = moved(k, selected, scopes.length)
 
-        if (typed) {
-          answer(typed.id)
+        if (next !== undefined) {
+          selected = next
+          host.changed()
+
+          return true
+        }
+
+        if (!k.ctrl && !k.meta && !k.alt) {
+          if (k.name === 'n') {
+            answer('deny')
+          } else {
+            const match = scopes.find(s => s.typed === k.name)
+
+            if (match) {
+              answer(match.id)
+            }
+          }
+        }
+      } else if (!k.ctrl && !k.meta && !k.alt) {
+        if (k.name === 'n') {
+          answer('deny')
+        } else {
+          const match = scopes.find(s => s.typed === k.name)
+
+          if (match) {
+            answer(match.id)
+          }
         }
       }
 
