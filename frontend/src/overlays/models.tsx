@@ -1,9 +1,10 @@
 // The model picker (`/model`, the composer's model chip): every configured
 // provider's models in one `picker` sheet like omp's (search, a provider
 // scope column, facts, a preview pane, the current model checked), switching
-// the session's model with the gateway's `model` mutation as Ink's and Desktop's pickers do. It
-// switches this session only. The effort strip picks the reasoning effort to go with it (Ctrl+E
-// steps it) and, for a model with a fast tier, Fast (Ctrl+F).
+// the session's model with the gateway's `model` mutation as Ink's and Desktop's pickers do.
+// Ctrl+S ("Save as default") also persists `model.provider` and `model.default` to config.yaml via
+// `cli.exec` so new sessions start on the chosen model. The effort strip picks the reasoning effort
+// to go with it (Ctrl+E steps it) and, for a model with a fast tier, Fast (Ctrl+F).
 
 import type { ConfigSetResult, ModelOptionProvider } from '@hermes/shared/gateway-events'
 import { modelSearchText } from '@hermes/shared/model-search-text'
@@ -12,7 +13,7 @@ import type { JSX, Key, KvItem, PickerColumn, PickerGroup, PickerItem, PickerSco
 import type { ChatPorts } from '../app/ports.js'
 import { optional } from '../core/assert.js'
 import { errorText } from '../core/errors.js'
-import { modelPayload, mutateSession } from '../hermes/mutate.js'
+import { mutateSession, parseModelArg } from '../hermes/mutate.js'
 import { providerDisplayNames } from '../hermes/providers.js'
 import { rememberCaps } from '../modelCaps.js'
 import { levelsFor } from '../session/effort.js'
@@ -43,44 +44,101 @@ interface Confirm {
 /** The shared gateway's one-time tokens for guarded model targets the user was asked about, by `sid value`. */
 const confirmTokens = new Map<string, string>()
 
+/** Persists the profile's default provider and model in config.yaml via `cli.exec`. */
+async function saveDefaultModel(gw: ModelsHost['gw'], model: string, provider: string): Promise<void> {
+  const steps: string[][] = [
+    ...(provider ? [['config', 'set', 'model.provider', provider]] : []),
+    ['config', 'set', 'model.default', model]
+  ]
+
+  for (const argv of steps) {
+    const r = await rpc(gw, 'cli.exec', { argv })
+
+    if (r?.blocked) {
+      throw new Error(r.hint || `\`hermes ${argv.join(' ')}\` cannot run here.`)
+    }
+
+    if (r?.code) {
+      throw new Error(r.output?.trim() || `\`hermes ${argv.join(' ')}\` exited with code ${r.code}.`)
+    }
+  }
+}
+
+interface MutatedModel {
+  provider: string
+  result: ConfigSetResult
+}
+
 /** A model switch: a revision-fenced `session.mutate operation=model`, shaped like `config.set`'s reply. */
-async function mutateModel(host: ModelsHost, value: string, confirmed: boolean): Promise<ConfigSetResult> {
+async function mutateModel(host: ModelsHost, value: string, confirmed: boolean): Promise<MutatedModel> {
   const sid = host.session.ref.live
+  const { payload } = parseModelArg(value)
   const key = `${sid} ${value}`
   const confirm = confirmed ? confirmTokens.get(key) : undefined
   confirmTokens.delete(key)
-  const result = await mutateSession(host.gw, sid ?? '', 'model', { ...modelPayload(value), ...(confirm ? { confirm } : {}) })
+  const result = await mutateSession(host.gw, sid ?? '', 'model', { ...payload, ...(confirm ? { confirm } : {}) })
 
   if (result.status === 'confirmation_required' && typeof result.confirm === 'string' && !confirmed) {
     confirmTokens.set(key, result.confirm)
 
     return {
-      confirm_required: true,
-      key: 'model',
-      ...(result.confirm_message === undefined ? {} : { confirm_message: result.confirm_message })
-    } satisfies ConfigSetResult
+      provider: '',
+      result: {
+        confirm_required: true,
+        key: 'model',
+        ...(result.confirm_message === undefined ? {} : { confirm_message: result.confirm_message })
+      } satisfies ConfigSetResult
+    }
   }
 
   if (result.status === 'confirmation_required') {
     throw new Error(result.confirm_message || 'The model switch needs confirming again; try once more.')
   }
 
-  return { key: 'model', value: result.model ?? '' } satisfies ConfigSetResult
+  const provider =
+    typeof result['provider'] === 'string' && result['provider']
+      ? result['provider']
+      : (payload['provider'] ?? '')
+
+  return {
+    provider,
+    result: { key: 'model', value: result.model ?? '' } satisfies ConfigSetResult
+  }
 }
 
-/** Switches the session's model to `value` (`<model> [--provider <slug>] [--session]`); reports the switch in the transcript unless it needs a confirmation. */
+/** Switches the session's model to `value` (`<model> [--provider <slug>] [--session] [--global]`); persists as default when `--global` is present. */
 export async function switchModel(host: ModelsHost, value: string, confirmed = false): Promise<ConfigSetResult> {
-  const r = await mutateModel(host, value, confirmed)
+  const { global } = parseModelArg(value)
+  const { provider, result: r } = await mutateModel(host, value, confirmed)
 
   if (r.confirm_required) {
     return r
   }
 
   const model = typeof r.value === 'string' ? r.value : ''
+  let saved = false
+  let saveError = ''
 
   if (model) {
     host.session.info = { ...host.session.info, model }
-    host.transcript.notice(r.deferred ? `Model switches to ${model} from the next turn.` : `Switched to ${model}.`)
+
+    if (global) {
+      try {
+        await saveDefaultModel(host.gw, model, provider)
+        saved = true
+      } catch (error) {
+        saveError = errorText(error)
+      }
+    }
+
+    const suffix = saved ? ' and saved as default' : ''
+    host.transcript.notice(
+      r.deferred ? `Model switches to ${model}${suffix} from the next turn.` : `Switched to ${model}${suffix}.`
+    )
+  }
+
+  if (saveError) {
+    host.transcript.notice(`Could not save default model: ${saveError}`, 'error')
   }
 
   if (r.warning) {
@@ -97,8 +155,8 @@ export function pickerValue(model: string, provider: string): string {
   return `${model} --provider ${provider} --session`
 }
 
-/** Opens the model picker over the session. */
-export function openModelPicker(host: ModelsHost) {
+/** Opens the model picker over the session; `global` starts with Save as default on. */
+export function openModelPicker(host: ModelsHost, global = false) {
   let state: 'loading' | 'ready' | 'error' = 'loading'
   let message = ''
   let rows: Row[] = []
@@ -113,6 +171,7 @@ export function openModelPicker(host: ModelsHost) {
   /** Fast mode as the session has it, and whether the user flipped it here. */
   let fast = Boolean(host.session.info?.fast)
   let fastTouched = false
+  let saveDefault = global
   let confirm: Confirm | null = null
   let busy = false
   /** The ids shown, in order, for ↑/↓. */
@@ -162,7 +221,10 @@ export function openModelPicker(host: ModelsHost) {
     busy = true
 
     try {
-      const r = await switchModel(host, pickerValue(row.model, row.provider.slug), confirmed)
+      const target = saveDefault
+        ? `${pickerValue(row.model, row.provider.slug)} --global`
+        : pickerValue(row.model, row.provider.slug)
+      const r = await switchModel(host, target, confirmed)
 
       if (r.confirm_required) {
         confirm = { row, text: r.confirm_message || r.warning || `${row.model} is expensive. Switch anyway?` }
@@ -171,7 +233,7 @@ export function openModelPicker(host: ModelsHost) {
 
         // The effort goes with the model when it changed.
         if (levelsFor(caps(row)).some(l => l.id === effort) && effort !== startEffort) {
-          await host.setEffort(effort, 'session')
+          await host.setEffort(effort, saveDefault ? 'global' : 'session')
         }
 
         // After the switch: the gateway checks the tier against the session's new route.
@@ -254,13 +316,19 @@ export function openModelPicker(host: ModelsHost) {
       return (
         <picker
           actions={[
+            { id: 'global', keys: ['ctrl+s'], label: 'Save as default', on: saveDefault },
             ...(row && fastable(row) ? [{ id: 'fast', keys: ['ctrl+f'], label: '⚡ Fast', on: fast }] : []),
             { end: true, id: 'close', keys: ['esc'], label: 'Close' },
-            { id: 'use', keys: ['enter'], label: 'Switch', primary: true }
+            { id: 'use', keys: ['enter'], label: saveDefault ? 'Switch and save' : 'Switch', primary: true }
           ]}
           columns={columns}
           key={KEY}
-          {...optional('confirm', confirm ? { act: 'confirm', label: 'Switch anyway', text: confirm.text } : undefined)}
+          {...optional(
+            'confirm',
+            confirm
+              ? { act: 'confirm', label: saveDefault ? 'Switch and save anyway' : 'Switch anyway', text: confirm.text }
+              : undefined
+          )}
           current={current ? [current] : []}
           {...optional('empty', query ? undefined : 'No models in this scope')}
           hits={hits}
@@ -283,6 +351,10 @@ export function openModelPicker(host: ModelsHost) {
             fast: () => {
               fast = !fast
               fastTouched = true
+              host.changed()
+            },
+            global: () => {
+              saveDefault = !saveDefault
               host.changed()
             },
             retry: () => void load(),
@@ -355,6 +427,12 @@ export function openModelPicker(host: ModelsHost) {
         const levels = levelsFor(row && caps(row))
         const at = levels.findIndex(l => l.id === effort)
         effort = levels[(at + (k.shift ? levels.length - 1 : 1)) % levels.length]?.id ?? effort
+
+        return true
+      }
+
+      if (k.ctrl && k.name === 's') {
+        saveDefault = !saveDefault
 
         return true
       }

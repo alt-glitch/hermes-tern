@@ -99,19 +99,32 @@ export async function mutateSession(
   return result
 }
 
-/** `<model> [--provider <slug>] [--session]` as the model mutation's payload. */
-export function modelPayload(arg: string): Record<string, string> {
+/** Parsed `/model` arguments: the session mutation payload plus whether `--global` saves the default. */
+export interface ParsedModelArg {
+  global: boolean
+  payload: Record<string, string>
+}
+
+/** Parses `<model> [--provider <slug>] [--session] [--global]`. */
+export function parseModelArg(arg: string): ParsedModelArg {
   const parts = arg.trim().split(/\s+/)
   const model = parts.shift() ?? ''
 
   if (!model || model.startsWith('--')) {
-    throw new Error('Usage: /model <name> [--provider <slug>]')
+    throw new Error('Usage: /model <name> [--provider <slug>] [--global]')
   }
 
   const payload: Record<string, string> = { model }
+  let global = false
 
   for (let flag = parts.shift(); flag !== undefined; flag = parts.shift()) {
     if (flag === '--session' || flag === '--tui-session') {
+      continue
+    }
+
+    if (flag === '--global') {
+      global = true
+
       continue
     }
 
@@ -124,13 +137,13 @@ export function modelPayload(arg: string): Record<string, string> {
       continue
     }
 
-    // The shared gateway switches a session only: no RPC here writes the profile's default model.
-    throw new Error(
-      flag === '--global'
-        ? '/model: --global is not supported here: the switch applies to this session only (`hermes model` sets the default)'
-        : `/model: ${flag} is not supported here (the switch applies to this session)`
-    )
+    throw new Error(`/model: ${flag} is not supported here`)
   }
 
-  return payload
+  return { global, payload }
+}
+
+/** `<model> [--provider <slug>] [--session]` as the model mutation's payload. */
+export function modelPayload(arg: string): Record<string, string> {
+  return parseModelArg(arg).payload
 }

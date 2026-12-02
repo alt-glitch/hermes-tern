@@ -210,6 +210,56 @@ describe('App: fast mode', () => {
     await vi.waitFor(() => expect(sent('config.set')).toEqual([{ key: 'fast', session_id: 's1', value: 'fast' }]))
     expect(sent('session.mutate')[0]).toMatchObject({ operation: 'model', payload: { model: 'b', provider: 'p' } })
   })
+
+  it('the model picker Save as default (Ctrl+S) persists model.provider and model.default after switching', async () => {
+    const { app, press, sent } = setup({
+      'cli.exec': () => ({ blocked: false, code: 0, output: 'ok' }),
+      'config.set': () => ({ key: 'reasoning', scope: 'global', value: 'high' }),
+      'model.options': () => ({
+        model: 'a',
+        provider: 'p',
+        providers: [{ capabilities: { b: { fast: false, reasoning: true } }, is_current: true, models: ['a', 'b'], name: 'P', slug: 'p' }]
+      }),
+      'session.mutate': () => ({ model: 'b', provider: 'p', status: 'applied' }),
+      'session.resume': () => ({ execution_generation: 1, revision: 1 })
+    })
+    given.info(app, { model: 'a', reasoning_effort: 'medium' })
+
+    openModelPicker(app)
+    await settle()
+    await press(key('down'))
+    await press(key('s', { ctrl: true }))
+    await press(key('e', { ctrl: true }))
+    await press(key('enter'))
+    await vi.waitFor(() =>
+      expect(sent('cli.exec')).toEqual([
+        { argv: ['config', 'set', 'model.provider', 'p'] },
+        { argv: ['config', 'set', 'model.default', 'b'] }
+      ])
+    )
+    expect(sent('config.set')).toEqual([{ key: 'reasoning', scope: 'global', session_id: 's1', value: 'high' }])
+  })
+
+  it('does not write config when an expensive model switch awaits confirmation', async () => {
+    const { app, press, sent } = setup({
+      'cli.exec': () => ({ blocked: false, code: 0, output: 'ok' }),
+      'model.options': () => ({
+        model: 'a',
+        provider: 'p',
+        providers: [{ is_current: true, models: ['a', 'pricey'], name: 'P', slug: 'p' }]
+      }),
+      'session.mutate': () => ({ confirm: 'tok-1', confirm_message: 'Pricey model', status: 'confirmation_required' }),
+      'session.resume': () => ({ execution_generation: 1, revision: 1 })
+    })
+    given.info(app, { model: 'a', reasoning_effort: 'medium' })
+
+    openModelPicker(app, true)
+    await settle()
+    await press(key('down'))
+    await press(key('enter'))
+    await settle()
+    expect(sent('cli.exec')).toEqual([])
+  })
 })
 
 describe('the effort chip and its levels', () => {
