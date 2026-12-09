@@ -157,7 +157,15 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
   /** The prompt sheets the gateway's questions opened, and their approval-queue ids. */
   const sheets = new PromptSheets(chat)
   /** The connect cards the gateway opens, answered through it. */
-  const connect = new ConnectWatcher({ changed, gw, openUrl, sid: () => session.ref.live, transcript })
+  const connect = new ConnectWatcher({
+    changed,
+    closeOverlay: overlay => stack.close(overlay),
+    gw,
+    openOverlay: overlay => stack.open(overlay),
+    openUrl,
+    sid: () => session.ref.live,
+    transcript
+  })
   /** The gateway connection: down until the next gateway.ready, and its redial line. */
   const reconnect = new Reconnect(chat)
   /** The backend warnings shown already (stray output, the last status warning), so each stays one line. */

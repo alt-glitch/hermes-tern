@@ -10,11 +10,13 @@ import { errorText, rpcErrorCode } from '../core/errors.js'
 import { toolCallId } from '../core/ids.js'
 import { Poller } from '../core/poller.js'
 import type { ToolCall } from '../model.js'
+import type { Overlay, OverlayHost } from '../overlays/overlay.js'
 import type { Transcript } from '../transcript/store.js'
 import { record } from '../wire/json.js'
 import { type Requester, rpc } from '../wire/rpc.js'
 
 import { cardRef, CONNECT_TOOL, CONTINUE, type ConnectTarget, type LiveOp, POLL_MS, resultCard } from './cards.js'
+import { connectEnvOverlay } from './envOverlay.js'
 import { answers, applyFrame, type LiveCard, liveCard, liveOpen, minutesLeft, opParams, respondParams, retryParams, verbOf } from './live.js'
 
 /** The gateway's refusal for an operation it no longer holds (tui_gateway/connector_refusals.py UNKNOWN_OPERATION). */
@@ -31,6 +33,10 @@ export interface WatcherHost {
   changed(): void
   /** Opens `url` in the browser. */
   openUrl(url: string): void
+  /** Opens a modal sheet (for MCP `required_env` credential collection). */
+  openOverlay?(overlay: Overlay): void
+  /** Closes an opened modal sheet. */
+  closeOverlay?(overlay: Overlay): void
 }
 
 /** Follows the open connect cards; one owner for the poll. */
@@ -149,9 +155,31 @@ export class ConnectWatcher {
     this.#row(ref, name, (call, target) => this.#answer(call, `skip:${name}`, answers.skip(target)))
   }
 
-  /** A live card's Connect on MCP app `name`: the gateway starts its install. */
+  /** A live card's primary action on MCP app `name`: prompts for required/editable secrets or approves directly. */
   approve(ref: string, name: string) {
-    this.#row(ref, name, (call, target) => verbOf(target) === 'approve' && this.#answer(call, `approve:${name}`, answers.approve(target)))
+    this.#row(ref, name, (call, target) => {
+      if (verbOf(target) !== 'approve') {
+        return
+      }
+
+      const needsPrompt = Boolean(target.envFields?.length && (target.needs?.length || target.state === 'failed'))
+
+      if (needsPrompt && this.#host.openOverlay && this.#host.closeOverlay) {
+        const host: OverlayHost = {
+          changed: () => this.#host.changed(),
+          close: overlay => this.#host.closeOverlay?.(overlay),
+          open: overlay => this.#host.openOverlay?.(overlay)
+        }
+
+        this.#host.openOverlay(
+          connectEnvOverlay(host, target, env => this.#answer(call, `approve:${name}`, answers.approve(target, env)))
+        )
+
+        return
+      }
+
+      this.#answer(call, `approve:${name}`, answers.approve(target))
+    })
   }
 
   /** A live card's Try again on app `name`, whose link failed or expired: the gateway mints a new one. */

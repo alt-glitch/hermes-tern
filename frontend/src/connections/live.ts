@@ -89,13 +89,12 @@ export type Verb = 'approve' | 'none' | 'open' | 'retry'
 export function verbOf(t: ConnectTarget): Verb {
   switch (t.state) {
     case 'pending':
-      // An MCP row starts on Connect; one that needs a credential this pane cannot ask for only skips.
-      return t.kind === 'mcp' ? (t.needs ? 'none' : 'approve') : t.url ? 'open' : 'none'
+      return t.kind === 'mcp' ? 'approve' : t.url ? 'open' : 'none'
     case 'initiated':
       return t.url ? 'open' : 'none'
     case 'expired':
     case 'failed':
-      return 'retry'
+      return t.kind === 'mcp' && t.envFields?.length ? 'approve' : 'retry'
     default:
       return 'none'
   }
@@ -121,8 +120,12 @@ export const retryParams = (op: LiveOp, name: string): ConnectorsConnectParams =
 
 /** The answer each row's button sends. */
 export const answers = {
-  /** An MCP row's Connect, with the credentials it has defaults for. */
-  approve: (t: ConnectTarget): ConnectionAnswer => ({ targets: [{ name: t.name, status: 'approved', ...(t.env ? { env: t.env } : {}) }] }),
+  /** An MCP row's approval, carrying default and user-entered credentials when present. */
+  approve: (t: ConnectTarget, env?: Record<string, string>): ConnectionAnswer => {
+    const merged = { ...t.env, ...env }
+
+    return { targets: [{ name: t.name, status: 'approved', ...(Object.keys(merged).length ? { env: merged } : {}) }] }
+  },
   /** Continue: the tool returns now, its unresolved apps not connected. */
   continue: (): ConnectionAnswer => ({ settled_by: 'continue' }),
   skip: (t: Pick<ConnectTarget, 'name'>): ConnectionAnswer => ({ targets: [{ name: t.name, status: 'skipped' }] })
