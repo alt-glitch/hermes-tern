@@ -101,6 +101,28 @@ function button(key: string, label: string, role: string, act?: string, title?: 
 /** What a row's answer in flight says, by the verb that sent it. */
 const SENDING: Record<string, string> = { approve: 'Connecting…', retry: 'Retrying…', skip: 'Skipping…' }
 
+/** Primary button label for an MCP row's consent action. */
+function approveLabel(t: ConnectTarget): string {
+  if (t.state === 'failed') {
+    return 'Try again'
+  }
+
+  if (t.action === 'install' && t.update) {
+    return 'Update'
+  }
+
+  switch (t.action) {
+    case 'disable':
+      return 'Disable'
+    case 'enable':
+      return 'Enable'
+    case 'remove':
+      return 'Remove'
+    default:
+      return 'Connect'
+  }
+}
+
 /** A row's controls: its verb (Authorize, Connect, Try again) and Not now; one busy word while an answer is in flight. */
 function rowButtons(card: ConnectCard, ref: string, t: ConnectTarget): JSX.Element[] {
   if (card.settled || !card.op) {
@@ -118,7 +140,7 @@ function rowButtons(card: ConnectCard, ref: string, t: ConnectTarget): JSX.Eleme
 
   return [
     ...(verb === 'open' && t.url ? [open(card.opened.includes(t.name) ? 'Open again ↗' : 'Authorize ↗')] : []),
-    ...(verb === 'approve' ? [button('go', 'Connect', 'hermes.connect.approve', `connect-approve=${row}`)] : []),
+    ...(verb === 'approve' ? [button('go', approveLabel(t), 'hermes.connect.approve', `connect-approve=${row}`)] : []),
     ...(verb === 'retry' ? [button('go', 'Try again', 'hermes.connect.retry', `connect-retry=${row}`)] : []),
     ...(unresolved(t) ? [button('skip', 'Not now', 'hermes.connect.skip', `connect-skip=${row}`)] : [])
   ]
@@ -143,7 +165,12 @@ function launchNode(card: ConnectCard, t: ConnectTarget, i: number): JSX.Element
     return null
   }
 
-  const lines = [l.kind === 'stdio' ? `Runs: ${l.target}` : `Connects to: ${l.target}`, ...(l.cwd ? [`Working dir: ${l.cwd}`] : []), ...(l.env ? [`Env: ${l.env.join(', ')}`] : [])]
+  const lines = [
+    l.kind === 'stdio' ? `Runs: ${l.target}` : `Connects to: ${l.target}`,
+    ...(l.previousTarget ? [`Previously: ${l.previousTarget}`] : []),
+    ...(l.cwd ? [`Working dir: ${l.cwd}`] : []),
+    ...(l.env ? [`Env: ${l.env.join(', ')}`] : [])
+  ]
 
   return (
     <row key={`l${i}`} role="hermes.connect.launch">
@@ -157,7 +184,7 @@ function rowNode(card: ConnectCard, ref: string, t: ConnectTarget, i: number): J
   const l = lookOf(card, t)
   const live = !card.settled
   const why = live && t.detail && l.tone === 'error' ? [{ s: 'muted', t: ` · ${t.detail}` }] : []
-  const needs = live && t.needs ? [{ s: 'muted', t: ` · needs ${t.needs.join(', ')}: set it up in Hermes Desktop` }] : []
+  const needs = live && t.needs ? [{ s: 'muted', t: ` · needs ${t.needs.join(', ')}` }] : []
 
   return (
     <row align="center" gap="sm" key={`t${i}`} role="hermes.connect.row">

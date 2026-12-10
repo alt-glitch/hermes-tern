@@ -12,7 +12,7 @@ import { toolCallId } from '../core/ids.js'
 import type { ToolCall } from '../model.js'
 import type { TranscriptContext } from '../view/transcript.js'
 
-import { FakeGateway, fakeTern, must } from './fakes.js'
+import { FakeGateway, fakeTern, key, must } from './fakes.js'
 
 const home = mkdtempSync(join(tmpdir(), 'hermes-tern-live-connect-'))
 process.env['HERMES_HOME'] = home
@@ -447,5 +447,35 @@ describe('the connect card on the gateway wire', () => {
     expect(view(call)).not.toContain('connect-')
     expect(gw.sent('connection.respond')).toEqual([])
     expect(gw.sent('prompt.submit')).toEqual([])
+  })
+
+  it('an MCP row with required_env collects masked credentials in an overlay and shows update/remove copy', async () => {
+    const app = await started()
+    gw.event({ payload: {}, session_id: 's1', type: 'message.start' })
+    gw.event(toolStart('call_sec'))
+    const env = [{ default: '', name: 'API_KEY', prompt: 'Enter API_KEY', required: true, secret: true }]
+    const launch = { kind: 'remote', previous_target: 'https://old.example/mcp', target: 'https://new.example/mcp' }
+    gw.event(request('op_sec', 'call_sec', [{ action: 'install', kind: 'mcp', launch, name: 'demo', required_env: env, state: 'pending', update: true }]))
+    await flush()
+
+    const call = must(app.transcript.call(toolCallId('call_sec')))
+    const drawn = view(call)
+    expect(drawn).toContain('Previously: https://old.example/mcp')
+    expect(drawn).toContain('Update')
+    expect(drawn).toContain('connect-approve=op_sec:demo')
+
+    await click('connect-approve', 'op_sec:demo')
+    expect(app.stores.stack.items.at(-1)?.key).toBe('connect-env:demo')
+    for (const ch of 'secret123') {
+      tern.press(key(ch, { text: ch }))
+      await flush()
+    }
+    tern.press('enter')
+    await flush()
+    await flush()
+
+    expect(gw.sent('connection.respond')).toEqual([
+      { op_id: 'op_sec', owner: OWNER, result: { targets: [{ env: { API_KEY: 'secret123' }, name: 'demo', status: 'approved' }] } }
+    ])
   })
 })
