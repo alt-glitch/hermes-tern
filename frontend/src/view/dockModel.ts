@@ -43,7 +43,7 @@ export interface DockSources {
   readonly attachments: Pick<Attachments, 'chips'>
   readonly automation: Pick<Automation, 'goal' | 'loop' | 'loopSnapshot'>
   readonly reconnect: Pick<Reconnect, 'redial'>
-  readonly hud: Pick<Hud, 'focused' | 'todosOpen'>
+  readonly hud: Pick<Hud, 'focused' | 'queueStart' | 'todosOpen'>
   readonly transcript: Pick<Transcript, 'currentTodos'>
   readonly agents: Pick<Agents, 'all' | 'running'> | Pick<Agents, 'running'>
   readonly processes: Pick<Processes, 'recent'>
@@ -145,7 +145,7 @@ export function dockModel(src: DockSources, now: number, cached?: FrameReads): D
       shells: shellsOf(recentProcesses),
       todos: list ? { list, open: src.hud.todosOpen } : undefined
     },
-    queue: { canSteer: src.activity.busy !== null, rows: src.queue.rows() },
+    queue: { canSteer: src.activity.busy !== null, rows: src.queue.rows(), start: src.hud.queueStart },
     route: {
       effort: info?.reasoning_effort ?? '',
       effortWire: info?.reasoning_effort_wire || undefined,

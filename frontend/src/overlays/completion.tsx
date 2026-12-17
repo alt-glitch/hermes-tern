@@ -11,6 +11,7 @@ import { HIDDEN_COMMANDS, localCommands } from '../commands/local.js'
 import { optional } from '../core/assert.js'
 import type { Composer } from '../draft/composer.js'
 import { applyCompletion, completionRequestForInput, completionToApplyOnSubmit, scoreSlashMenuItem } from '../hermes/completion.js'
+import { load as loadHistory } from '../hermes/history.js'
 import { oneLine } from '../view/describe.js'
 import { rpc } from '../wire/rpc.js'
 
@@ -32,6 +33,7 @@ export class Completion {
   #for = ''
   /** The text before the caret last queried (scheduled, in flight or answered); null until the first update. */
   #asked: string | null = null
+  #suggestion = ''
   /** Bumped by every new query and every dismissal: replies of an older generation are dropped. */
   #gen = 0
   #timer: NodeJS.Timeout | undefined
@@ -55,8 +57,12 @@ export class Completion {
     const row = this.items[this.selected]
     const composer = this.#composer
 
-    if (!row || !composer || composer.cursor !== composer.text.length) {
+    if (!composer || composer.cursor !== composer.text.length || composer.anchor !== undefined) {
       return ''
+    }
+
+    if (!row) {
+      return !composer.browsing && this.#asked === composer.text ? this.#suggestion : ''
     }
 
     const next = applyCompletion(this.#for, row.text, this.#replaceFrom)
@@ -77,10 +83,16 @@ export class Completion {
     const gen = ++this.#gen
     clearTimeout(this.#timer)
     this.#timer = undefined
+    this.#suggestion = ''
     const request = requestFor(before, this.#sid())
 
     if (!request) {
       this.dismiss()
+      // Only plain, single-line prompts: never complete a shell escape from history.
+      if (before.trim().length >= 3 && !/^[!/]/.test(before)) {
+        const match = loadHistory().findLast(line => line.length > before.length && line.startsWith(before) && !/[\r\n]|\{!/.test(line))
+        this.#suggestion = match?.slice(before.length) ?? ''
+      }
 
       return
     }
@@ -126,7 +138,8 @@ export class Completion {
     clearTimeout(this.#timer)
     this.#timer = undefined
 
-    if (this.items.length) {
+    if (this.items.length || this.#suggestion) {
+      this.#suggestion = ''
       this.items = []
       this.#host.changed()
     }
@@ -138,7 +151,30 @@ export class Completion {
   onKey(key: Key): boolean {
     const composer = this.#composer
 
-    if (!this.open || !composer) {
+    if (!composer) {
+      return false
+    }
+
+    if (!this.open) {
+      const suffix = this.ghost
+
+      if (!suffix || key.shift || key.ctrl || key.alt || key.meta) {
+        return false
+      }
+
+      if (key.name === 'escape') {
+        this.dismiss()
+
+        return true
+      }
+
+      if (key.name === 'tab' || key.name === 'right') {
+        composer.splice(composer.cursor, composer.cursor, suffix)
+        this.dismiss()
+
+        return true
+      }
+
       return false
     }
 

@@ -136,6 +136,7 @@ export class AppActions {
       onPrs: () => this.openPrs(),
       onQueueDiscard: i => queue.discard(i),
       onQueueEdit: i => queue.dequeue(i),
+      onQueuePage: start => cx.hud.showQueue(start),
       onQueueSteer: i => queue.steer(i),
       onRemoveAttachment: i => attachments.remove(i),
       onSend: ev => {
