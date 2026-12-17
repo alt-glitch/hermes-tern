@@ -3,7 +3,7 @@
 // ask sheet uses (`omp.overlay.ask`, its options and action row), which Tern's chat styles size
 // like the composer and read to show the pane as waiting for input.
 
-import type { ServerRequest } from '@hermes/shared/json-rpc-channel'
+import type { ServerRequest } from '../wire/requests.js'
 import type { JSX, Key } from '@stencil-hq/tern'
 
 import { optional } from '../core/assert.js'

@@ -12,7 +12,7 @@ import type {
   VaultSaveLoginRequestParams,
   VaultUnlockRequestParams
 } from '@hermes/shared/gateway-events'
-import type { ServerRequest } from '@hermes/shared/json-rpc-channel'
+import type { ServerRequest } from '../wire/requests.js'
 
 import { type RequestOf, serverRequest, type Unread } from '../wire/requests.js'
 

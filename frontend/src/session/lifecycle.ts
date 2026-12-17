@@ -6,7 +6,7 @@
 // flight, the held events reach the pane or drop, the held requests open or drop, and the queue
 // drains.
 
-import type { ServerRequest } from '@hermes/shared/json-rpc-channel'
+import type { ServerRequest } from '../wire/requests.js'
 import type { GatewayClient } from '@hermes/shared/gateway-client'
 import type { AnyGatewayEvent } from '@hermes/shared/gateway-types'
 

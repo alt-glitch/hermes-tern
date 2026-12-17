@@ -4,7 +4,7 @@
 // This turns such an event into the ServerRequest the prompt sheets already answer, so the same
 // sheet serves both wires. Its `respond` returns the RPC: the sheet closes once the answer lands
 // and stays open to retry when the gateway refuses it.
-import type { ServerRequest } from '@hermes/shared/json-rpc-channel'
+import type { ServerRequest } from '../wire/requests.js'
 import type { AnyGatewayEvent, CanonicalClarifyPrompt } from '@hermes/shared/gateway-types'
 
 import type { QuestionPlace } from '../prompts/parse.js'
