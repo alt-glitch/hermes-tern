@@ -14,14 +14,28 @@ import type { QueuedRow } from '../turn/queue.js'
 export interface QueuedActions {
   discard?: ((index: number) => void) | undefined
   edit(index: number): void
+  page?: ((start: number) => void) | undefined
   steer?: ((index: number) => void) | undefined
 }
 
 /** The queued prompts' column (`omp.queue`); the first row carries the count and the shortcuts. */
-export function queuedNode(queued: readonly QueuedRow[], on: QueuedActions): JSX.Element {
+export function queuedNode(queued: readonly QueuedRow[], on: QueuedActions, start = 0): JSX.Element {
+  // Pin the shortcut target. Page only the tail, keeping original indices for every action.
+  const folded = queued.length > 2 && Boolean(on.page)
+  const first = folded && start < queued.length ? start : 0
+  const pageSize = 3
+  const end = Math.min(first + pageSize, queued.length)
+  const visible = folded ? Array.from(queued.slice(0, 1).entries()) : Array.from(queued.entries())
+
+  if (first) {
+    for (const [offset, row] of queued.slice(first, end).entries()) {
+      visible.push([first + offset, row])
+    }
+  }
+
   return (
     <col gap="xs" key="queue" role="omp.queue">
-      {queued.map((q, i) => (
+      {visible.map(([i, q]) => (
         <row align="center" gap="sm" key={`q${i}`} role="omp.queue.item" title={queuedTitle(q)}>
           <icon key="icon" name={q.kind === 'sending' ? 'clock' : 'corner-down-right'} />
           {/* One text: a row gives each text node an equal share, which left the note floating mid-row. */}
@@ -75,6 +89,20 @@ export function queuedNode(queued: readonly QueuedRow[], on: QueuedActions): JSX
           ) : null}
         </row>
       ))}
+      {folded ? (
+        <row align="center" gap="sm" key="pages" role="hermes.queue.pages">
+          <text
+            key="toggle"
+            onClick={() => on.page?.(first ? 0 : 1)}
+            role="hermes.queue.toggle"
+            text={first ? '▾ Collapse' : `▸ ${queued.length - 1} more queued`}
+            wrap="none"
+          />
+          {first ? <text key="range" text={`${first + 1}–${end} of ${queued.length}`} wrap="none" /> : null}
+          {first > 1 ? <text key="prev" onClick={() => on.page?.(first - pageSize)} role="hermes.queue.prev" text="Previous" /> : null}
+          {first && end < queued.length ? <text key="next" onClick={() => on.page?.(end)} role="hermes.queue.next" text="Next" /> : null}
+        </row>
+      ) : null}
     </col>
   )
 }

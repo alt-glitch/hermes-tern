@@ -52,7 +52,7 @@ export function dockSources(over: Partial<DockSources> = {}): DockSources {
     automation: { goal: null, loop: () => null, loopSnapshot: null },
     completion: { ghost: '' },
     composer: new Composer(),
-    hud: { focused: undefined, todosOpen: false },
+    hud: { focused: undefined, queueStart: 0, todosOpen: false },
     notices: { current: () => undefined },
     overlays: [],
     processes: { recent: () => [] },

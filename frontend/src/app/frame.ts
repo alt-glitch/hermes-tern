@@ -20,7 +20,7 @@ import type { WelcomeContext } from '../view/welcome.js'
 /** What a frame reads and the three things it changes: the pills' focus, the completion and the surface. */
 export interface FrameCx extends DockSources {
   readonly surface: Pick<SurfaceHost, 'closed' | 'follow' | 'render'> & { readonly settle?: SurfaceHost['settle'] }
-  readonly hud: Pick<Hud, 'focused' | 'prune' | 'todosOpen'>
+  readonly hud: Pick<Hud, 'focused' | 'prune' | 'queueStart' | 'todosOpen'>
   readonly completion: Pick<Completion, 'ghost' | 'nodes' | 'update'>
   readonly overlays: readonly Pick<Overlay, 'focus' | 'key' | 'modal' | 'node'>[]
   readonly transcript: Pick<Transcript, 'currentTodos' | 'entries'>
@@ -141,8 +141,14 @@ export function drawFrame(cx: FrameCx, now = Date.now()) {
   const list = cx.transcript.entries
   const main = mainRegion(cx, list, entries)
 
+  const dock = dockModel(cx, now, cached)
+
+  if (dock.queue.rows.length <= 2 || cx.hud.queueStart >= dock.queue.rows.length) {
+    cx.hud.queueStart = 0
+  }
+
   cx.surface.render({
-    dock: dockNodes(dockModel(cx, now, cached), cx.actions),
+    dock: dockNodes(dock, cx.actions),
     layer: [
       ...(cx.aside() ? [cx.sidebar.node('layer.sidebar')].filter(n => n !== null) : []),
       ...cx.overlays.map(o => o.node(`layer.${o.key}`)),

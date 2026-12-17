@@ -4,6 +4,7 @@
 
 import type { Usage } from '@hermes/shared/gateway-events'
 import type { SessionInfo } from '@hermes/shared/gateway-types'
+import { EMPTY_PROMPT_SUGGESTION } from '@hermes/shared/prompt-suggestion'
 
 import type { SessionView } from '../app/ports.js'
 import { Epoch, type Ticket } from '../core/epoch.js'
@@ -33,6 +34,7 @@ export class SessionState implements SessionView {
   #info: SessionInfo | null = null
   #usage: Usage | null = null
   #busyMode: BusyMode = 'queue'
+  suggestion = EMPTY_PROMPT_SUGGESTION
   /** One generation per shown runtime id: a ticket's signal aborts once the view leaves its session. */
   readonly #shown = new Epoch()
 
@@ -47,6 +49,7 @@ export class SessionState implements SessionView {
 
   set ref(ref: SessionIds) {
     if (ref.live !== this.#ref.live) {
+      this.suggestion = EMPTY_PROMPT_SUGGESTION
       this.#shown.next()
     }
 

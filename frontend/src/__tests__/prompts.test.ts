@@ -1,4 +1,4 @@
-import type { ServerRequest } from '@hermes/shared/json-rpc-channel'
+import type { ServerRequest } from '../wire/requests.js'
 import type { NodeJson } from '@stencil-hq/tern'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -33,7 +33,7 @@ function open(method: string, params: Record<string, unknown>) {
     id: 'r1',
     method,
     params,
-    respond: result => answers.push(result)
+    respond: result => void answers.push(result)
   }
 
   const overlay = promptOverlay(host, parsed(req))

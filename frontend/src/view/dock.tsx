@@ -108,6 +108,7 @@ export interface DockPills {
 /** The prompts waiting behind the turn. */
 export interface DockQueue {
   readonly rows: readonly QueuedRow[]
+  readonly start?: number
   /** A turn runs, so a row's Steer can inject it. */
   readonly canSteer: boolean
 }
@@ -127,6 +128,7 @@ export interface DockActions extends TrayActions {
   readonly onEffortMenu?: Readonly<Record<string, () => void>> | undefined
   /** Pull the queued prompt at `index` back into the composer. */
   onQueueEdit(index: number): void
+  onQueuePage?(start: number): void
   /** Inject the queued prompt at `index` into the running turn; offered only while the queue's `canSteer`. */
   onQueueSteer(index: number): void
   /** Discard the turn at `index` whose outcome is unknown, so the prompts queued behind it run. */
@@ -196,7 +198,7 @@ export function dockNodes(cx: DockContext, on: DockActions): JSX.Element[] {
   }
 
   if (cx.queue.rows.length) {
-    nodes.push(queuedNode(cx.queue.rows, { discard: on.onQueueDiscard, edit: on.onQueueEdit, steer: cx.queue.canSteer ? on.onQueueSteer : undefined }))
+    nodes.push(queuedNode(cx.queue.rows, { discard: on.onQueueDiscard, edit: on.onQueueEdit, page: on.onQueuePage, steer: cx.queue.canSteer ? on.onQueueSteer : undefined }, cx.queue.start))
   }
   if (p.todos?.open) {
     nodes.push(todoPanelNode(p.todos.list))
@@ -510,7 +512,7 @@ function composerNode(cx: DockContext, on: DockActions): JSX.Element {
           onEdit={on.onEdit}
           onSend={on.onSend}
           onUndo={on.onUndo}
-          placeholder={cx.composer.placeholder}
+          placeholder={cx.composer.ghost ? '' : cx.composer.placeholder}
           sendable={cx.composer.ready}
           text={draft.text}
           {...optional('typeahead', !cx.composer.ready || undefined)}

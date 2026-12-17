@@ -1,7 +1,7 @@
 // The gateway's questions as events: the shared gateway's approval and clarify prompts, their
 // settling (answered here or by another viewer), and a request the gateway withdrew.
 
-import type { ServerRequest } from '@hermes/shared/json-rpc-channel'
+import type { ServerRequest } from '../../wire/requests.js'
 import type { CanonicalClarifyPrompt as ClarifyCard } from '@hermes/shared/gateway-types'
 
 import { sharedPromptId, sharedPromptRequest } from '../../hermes/sharedPrompts.js'

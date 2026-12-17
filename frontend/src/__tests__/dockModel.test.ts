@@ -70,6 +70,29 @@ describe('dockModel: what holds the session', () => {
 describe('dockModel: the queue', () => {
   const rows = () => [{ kind: 'local', steer: true, text: 'a' }, { kind: 'local', steer: true, text: 'b' }] as const
 
+  it('pins the head and pages the tail without renumbering Edit or Steer', () => {
+    let start = 0
+    const on = dockActions({ onQueuePage: index => { start = index } })
+    const queue = Array.from({ length: 9 }, (_, i) => ({ kind: 'local' as const, steer: true, text: String(i) }))
+    const draw = (role: string) => byRole(dockNodes(dockContext({ queue: { canSteer: true, rows: queue, start } }), on), role)
+
+    expect(draw('omp.queue.item')).toHaveLength(1)
+    click(draw('hermes.queue.toggle')[0])
+    expect(draw('omp.queue.item')).toHaveLength(4)
+    click(draw('hermes.queue.next')[0])
+    click(draw('omp.queue.edit')[1])
+    click(draw('omp.queue.steer')[3])
+    expect(on.onQueueEdit).toHaveBeenCalledWith(4)
+    expect(on.onQueueSteer).toHaveBeenCalledWith(6)
+    click(draw('hermes.queue.next')[0])
+    expect(draw('omp.queue.item')).toHaveLength(3)
+    expect(draw('hermes.queue.next')).toHaveLength(0)
+    click(draw('hermes.queue.prev')[0])
+    expect(start).toBe(4)
+    click(draw('hermes.queue.toggle')[0])
+    expect(draw('omp.queue.item')).toHaveLength(1)
+  })
+
   it('can steer only while a turn runs', () => {
     expect(dockModel(dockSources({ queue: { rows: () => [...rows()] } }), NOW).queue.canSteer).toBe(false)
     expect(dockModel(dockSources({ activity: { busy, compacting: undefined }, queue: { rows: () => [...rows()] } }), NOW).queue.canSteer).toBe(true)
@@ -92,7 +115,7 @@ describe('dockModel: the queue', () => {
 
 describe('dockModel: the composer and pills', () => {
   it('is ready once a session is open; a modal sheet hides the ghost and the pill focus', () => {
-    const src = dockSources({ completion: { ghost: 'lp' }, hud: { focused: 'agents', todosOpen: false } })
+    const src = dockSources({ completion: { ghost: 'lp' }, hud: { focused: 'agents', queueStart: 0, todosOpen: false } })
 
     expect(dockModel(src, NOW).composer).toMatchObject({ ghost: 'lp', ready: false })
     expect(dockModel(src, NOW).pills.focused).toBe('agents')
@@ -199,6 +222,7 @@ function frame(over: Partial<FrameCx> = {}) {
         log.push('hud.prune')
         focused = focused && shown.includes(focused) ? focused : undefined
       },
+      queueStart: 0,
       todosOpen: false
     },
     sidebar: { node: () => null },

@@ -4,7 +4,7 @@
 // contexts the key rules, the Tern actions and the commands reach. App makes one AppActions in
 // its constructor; nothing here is made again per frame.
 
-import type { ServerRequest } from '@hermes/shared/json-rpc-channel'
+import type { ServerRequest } from '../wire/requests.js'
 import type { Key, Session } from '@stencil-hq/tern'
 import type { GatewayClient } from '@hermes/shared/gateway-client'
 
@@ -136,6 +136,7 @@ export class AppActions {
       onPrs: () => this.openPrs(),
       onQueueDiscard: i => queue.discard(i),
       onQueueEdit: i => queue.dequeue(i),
+      onQueuePage: start => cx.hud.showQueue(start),
       onQueueSteer: i => queue.steer(i),
       onRemoveAttachment: i => attachments.remove(i),
       onSend: ev => {

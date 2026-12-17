@@ -6,7 +6,13 @@
 
 import type { ServerRequestMap, ServerRequestMethod } from '@hermes/shared/gateway-events'
 import { SERVER_REQUEST_METHODS } from '@hermes/shared/gateway-events'
-import type { ServerRequest } from '@hermes/shared/json-rpc-channel'
+import type { ServerRequest as ChannelRequest } from '@hermes/shared/json-rpc-channel'
+
+/** A channel request answers synchronously. A shared approval or clarify event instead
+ * waits for its response RPC, so a failed answer can leave the sheet open for retry. */
+export type ServerRequest = Omit<ChannelRequest, 'respond'> & {
+  respond(...args: Parameters<ChannelRequest['respond']>): ReturnType<ChannelRequest['respond']> | Promise<void>
+}
 
 /** The fields of `P`, each one there to read and none trusted yet. */
 export type Unread<P> = { readonly [K in keyof P]?: unknown }

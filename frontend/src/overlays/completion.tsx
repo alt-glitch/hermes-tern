@@ -6,15 +6,21 @@
 import type { CompleteSlashResult, CompletionItem } from '@hermes/shared/gateway-events'
 import type { JSX, Key } from '@stencil-hq/tern'
 import type { GatewayClient } from '@hermes/shared/gateway-client'
+import { acceptsPromptSuggestion } from '@hermes/shared/prompt-suggestion'
 
 import { HIDDEN_COMMANDS, localCommands } from '../commands/local.js'
 import { optional } from '../core/assert.js'
-import type { Composer } from '../draft/composer.js'
+import { type Composer, pastedCommand } from '../draft/composer.js'
 import { applyCompletion, completionRequestForInput, completionToApplyOnSubmit, scoreSlashMenuItem } from '../hermes/completion.js'
 import { oneLine } from '../view/describe.js'
 import { rpc } from '../wire/rpc.js'
 
 import type { OverlayHost } from './overlay.js'
+
+interface Suggestion {
+  offered(): string | null
+  dismiss(): void
+}
 
 const DEBOUNCE_MS = 60
 /** A row's room in px for its name and description in the 736px list (view/styles.ts), and their faces' rough widths per character. */
@@ -40,7 +46,10 @@ export class Completion {
   readonly #gw: GatewayClient
   readonly #sid: () => string | null
 
-  constructor(host: OverlayHost, gw: GatewayClient, sid: () => string | null) {
+  readonly #suggestion: Suggestion | undefined
+
+  constructor(host: OverlayHost, gw: GatewayClient, sid: () => string | null, suggestion?: Suggestion) {
+    this.#suggestion = suggestion
     this.#host = host
     this.#gw = gw
     this.#sid = sid
@@ -54,6 +63,13 @@ export class Completion {
   get ghost(): string {
     const row = this.items[this.selected]
     const composer = this.#composer
+
+    if (!row && composer && !composer.text) {
+      const text = this.#suggestion?.offered()
+
+      // A prediction is model output, not permission to run a slash or shell command.
+      return text && !text.startsWith('/') && !pastedCommand(text) ? text : ''
+    }
 
     if (!row || !composer || composer.cursor !== composer.text.length) {
       return ''
@@ -137,6 +153,30 @@ export class Completion {
   /** Keys while the list is open: ↑/↓ move, Tab accepts, Enter accepts a changing row, Esc closes. */
   onKey(key: Key): boolean {
     const composer = this.#composer
+
+    if (composer && !this.open && !composer.text && this.#suggestion) {
+      const text = this.ghost
+      const { alt, ctrl, meta, name, shift } = key
+
+      if (!text) {
+        return false
+      }
+
+      if (name === 'escape' && !alt && !ctrl && !meta && !shift) {
+        this.#suggestion.dismiss()
+
+        return true
+      }
+
+      const accept = name === 'tab' ? 'Tab' : name === 'right' ? 'ArrowRight' : ''
+
+      if (acceptsPromptSuggestion({ altKey: alt, ctrlKey: ctrl, key: accept, metaKey: meta, shiftKey: shift })) {
+        composer.set(text)
+        this.#suggestion.dismiss()
+
+        return true
+      }
+    }
 
     if (!this.open || !composer) {
       return false
