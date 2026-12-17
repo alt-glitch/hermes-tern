@@ -4,6 +4,7 @@
 // calls back; each closure here reads what it calls when it runs, never while the stores are made.
 
 import type { GatewayClient } from '@hermes/shared/gateway-client'
+import { dismissPromptSuggestion, offeredPromptSuggestion } from '@hermes/shared/prompt-suggestion'
 
 import { Agents } from '../agents/store.js'
 import { Hud } from '../chrome/hud.js'
@@ -272,7 +273,16 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
   )
   /** Whose colors the surface wears, and the gateway's skin. */
   const theme = new Theme({ settings, stylesheet: (name, css) => surface().stylesheet(name, css) }, saved.theme ?? 'tern')
-  const completion = new Completion(chat, gw, () => session.ref.live)
+  const completion = new Completion(chat, gw, () => session.ref.live, {
+    dismiss: () => {
+      session.suggestion = dismissPromptSuggestion(session.suggestion)
+    },
+    offered: () => offeredPromptSuggestion(session.suggestion, {
+      blocked: !session.ref.live || life.switching || stack.items.at(-1)?.modal === true || Boolean(hud.focused),
+      busy: Boolean(activity.busy || activity.compacting || queue.count()),
+      hasDraft: Boolean(composer.text || attachments.any || composer.browsing)
+    })
+  })
   const welcome: WelcomeContext = { version: version && version !== 'unknown' ? `v${version}` : '' }
   /** The run status Tern shows on the pane and notifies about (OSC 7501), read after every frame. */
   const programStatus = new ProgramStatus()

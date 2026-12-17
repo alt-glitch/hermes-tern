@@ -512,7 +512,7 @@ function composerNode(cx: DockContext, on: DockActions): JSX.Element {
           onEdit={on.onEdit}
           onSend={on.onSend}
           onUndo={on.onUndo}
-          placeholder={cx.composer.placeholder}
+          placeholder={cx.composer.ghost ? '' : cx.composer.placeholder}
           sendable={cx.composer.ready}
           text={draft.text}
           {...optional('typeahead', !cx.composer.ready || undefined)}

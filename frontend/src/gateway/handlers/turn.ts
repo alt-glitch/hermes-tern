@@ -1,6 +1,8 @@
 // The turn as it streams: its start, text, reasoning and Mixture-of-Agents steps, its tool calls,
 // the todo list, its end, and the status lines (retries, compaction) that label the working line.
 
+import { trackPromptSuggestion } from '@hermes/shared/prompt-suggestion'
+
 import type { Agents } from '../../agents/store.js'
 import { toolCallId } from '../../core/ids.js'
 import type { LinkedPrs } from '../../prs/linked.js'
@@ -38,7 +40,7 @@ export interface TurnCx extends ToolFanout, MessageFanout {
   readonly activity: Pick<Activity, 'endBusy' | 'endCompaction' | 'relabel' | 'turnStarted'>
   readonly agents: Pick<Agents, 'scan' | 'settle'>
   readonly prs: Pick<LinkedPrs, 'onCall'>
-  readonly session: Pick<SessionState, 'usage'>
+  readonly session: Pick<SessionState, 'suggestion' | 'usage'>
   readonly queue: { readonly server: Pick<PromptQueue['server'], 'settlesQueuedRow'> }
   /** The backend warnings shown already. */
   readonly warned: Warned
@@ -68,7 +70,14 @@ function moaStep(ev: EventOf<'moa.aggregating' | 'moa.phase' | 'moa.progress'>, 
 
 /** The turn's events. */
 export const turnHandlers = {
+  'prompt.suggestion': (ev, cx) => {
+    cx.session.suggestion = trackPromptSuggestion(cx.session.suggestion, ev)
+
+    return 'render'
+  },
+
   'message.start': (ev, cx) => {
+    cx.session.suggestion = trackPromptSuggestion(cx.session.suggestion, ev)
     // The turn owns the working row from here: a send's late answer no longer ends it.
     cx.activity.turnStarted()
 
@@ -168,6 +177,7 @@ export const turnHandlers = {
       return 'quiet'
     }
 
+    cx.session.suggestion = trackPromptSuggestion(cx.session.suggestion, ev)
     afterMessageComplete(ev.payload ?? {}, cx)
 
     return 'render'

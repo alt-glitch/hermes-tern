@@ -58,35 +58,6 @@ afterEach(() => {
 })
 
 describe('Completion', () => {
-  it.each(['tab', 'right'])('accepts the newest matching prompt with %s but never Enter', name => {
-    history.push('review this', 'review that', 'review {!date}', 'review\nmore')
-    const { completion, composer } = setup()
-    type(completion, composer, 'rev')
-    expect(pending).toHaveLength(0)
-    expect(completion.ghost).toBe('iew that')
-    expect(completion.onKey({ ...escape, name: 'enter' })).toBe(false)
-    expect(completion.onKey({ ...escape, name: 'tab', shift: true })).toBe(false)
-    expect(composer.text).toBe('rev')
-    expect(completion.onKey({ ...escape, name })).toBe(true)
-    expect(composer.text).toBe('review that')
-    expect(completion.ghost).toBe('')
-  })
-
-  it('dismisses history until the prefix changes and ignores stale text', () => {
-    history.push('review this')
-    const { completion, composer } = setup()
-    type(completion, composer, 're')
-    expect(completion.ghost).toBe('')
-    type(completion, composer, 'v')
-    expect(completion.onKey(escape)).toBe(true)
-    completion.update(composer)
-    expect(completion.ghost).toBe('')
-    type(completion, composer, 'i')
-    expect(completion.ghost).toBe('ew this')
-    composer.insert('x')
-    expect(completion.onKey({ ...escape, name: 'tab' })).toBe(false)
-  })
-
   it('drops a reply that lands after Esc dismissed the list', async () => {
     const { completion, composer } = setup()
     type(completion, composer, '/h')

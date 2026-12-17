@@ -98,7 +98,7 @@ A turn shows what the agent does while it works: its reasoning, short notes, and
 | <kbd>Alt</kbd>+<kbd>S</kbd> · <kbd>Alt</kbd>+<kbd>P</kbd> · <kbd>Alt</kbd>+<kbd>J</kbd> · <kbd>Alt</kbd>+<kbd>A</kbd> | Sidebar · pull requests · background processes · subagents |
 | <kbd>Ctrl</kbd>+<kbd>V</kbd> | Paste an image |
 
-After three characters, the composer can show the rest of a matching prompt from this profile's Hermes history in dim text. **Tab** or **→** accepts it for editing, **Esc** hides it, and **Enter** sends only what you typed. The lookup is local.
+After a turn, an empty composer can show the gateway's suggested next prompt in dim text. **Tab** or **→** accepts it for editing, **Esc** dismisses it, and **Enter** never sends a suggestion you haven't accepted. Typing hides it; clearing the draft reveals it again. Requires a gateway that emits `prompt.suggestion` with `display.prompt_suggestions` enabled. Tern makes no prediction requests of its own.
 
 With more than two prompts queued, the next prompt stays visible. Click **more queued** to browse the rest three at a time. **Collapse** folds them back up without changing the order.
 
