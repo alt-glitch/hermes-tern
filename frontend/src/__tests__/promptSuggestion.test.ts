@@ -36,6 +36,7 @@ describe('App: gateway next-prompt suggestions', () => {
     await press(key('enter'))
     expect(app.stores.composer.text).toBe('')
     await press(key(name))
+    await settle()
     expect(app.stores.composer.text).toBe('review the diff')
     expect(app.stores.composer.cursor).toBe('review the diff'.length)
     expect(ghost()).toBeUndefined()
@@ -43,15 +44,23 @@ describe('App: gateway next-prompt suggestions', () => {
   })
 
   it('hides while typing, never autocompletes from history, and dismisses until the next turn', async () => {
-    const { frame, ghost, press, type } = chat()
+    const { app, frame, ghost, press, type } = chat()
     frame('prompt.suggestion')
+    await settle()
+    expect(ghost()).toBe('review the diff')
     await type('rev')
+    await settle()
+    expect(app.stores.composer.text).toBe('rev')
     expect(ghost()).toBeUndefined()
     for (let i = 0; i < 3; i++) {
       await press(key('backspace'))
     }
+    // The async input loop requests its setImmediate render after consuming the key.
+    await settle()
+    expect(app.stores.composer.text).toBe('')
     expect(ghost()).toBe('review the diff')
     await press(key('escape'))
+    await settle()
     expect(ghost()).toBeUndefined()
     frame('message.start', 'two')
     frame('message.complete', 'two')
