@@ -181,6 +181,8 @@ export function openModelPicker(host: ModelsHost, global = false) {
   let saveDefault = global
   let confirm: Confirm | null = null
   let busy = false
+  let closed = false
+  const openSid = host.session.ref.live
   /** The ids shown, in order, for ↑/↓. */
   let shown: string[] = []
   let viewCache:
@@ -252,10 +254,18 @@ export function openModelPicker(host: ModelsHost, global = false) {
     }
 
     try {
-      const sid = host.session.ref.live
-      const r = await fetchModelOptions(host.gw, sid)
+      const r = await fetchModelOptions(host.gw, openSid)
+
+      if (closed) {
+        return
+      }
+
       applyOptions(r, background)
     } catch (error) {
+      if (closed) {
+        return
+      }
+
       if (!background || state !== 'ready') {
         state = 'error'
         message = errorText(error)
@@ -449,6 +459,9 @@ export function openModelPicker(host: ModelsHost, global = false) {
         </picker>
       )
     },
+    onClose: () => {
+      closed = true
+    },
     onKey: (k: Key) => {
       if (confirm) {
         if (k.name === 'enter' || k.name === 'y') {
@@ -523,7 +536,7 @@ export function openModelPicker(host: ModelsHost, global = false) {
     }
   }
 
-  const cached = cachedModelOptions(host.gw)
+  const cached = cachedModelOptions(host.gw, openSid)
 
   if (cached) {
     applyOptions(cached, false)

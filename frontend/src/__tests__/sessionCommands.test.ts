@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { compressReport, SESSION_COMMANDS, type SessionHost } from '../commands/session.js'
 import { liveSessionId } from '../core/ids.js'
-import { mutateSession } from '../hermes/mutate.js'
+import { mutateSession, rememberFence } from '../hermes/mutate.js'
 import { lastTurnRewind, retryText, retryTurnRewind } from '../hermes/rewind.js'
 
 import { must, stub } from './fakes.js'
@@ -117,6 +117,24 @@ describe('session.mutate', () => {
     await mutateSession(gw, 'sid-1', 'model', { model: 'm3' })
     expect(resumes).toBe(2)
     expect(mutates).toBe(4)
+  })
+
+  it('ignores delayed non-authoritative session.info fences that would regress revision or generation', async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === 'session.resume') {
+        return { execution_generation: 2, revision: 5 }
+      }
+
+      return { execution_generation: 2, revision: 6, status: 'applied' }
+    })
+    const gw = stub<SessionHost['gw']>({ request })
+
+    rememberFence(gw, 'sid-1', 5, 2)
+    // Delayed session.info from an earlier revision/generation must not regress the cached fence.
+    rememberFence(gw, 'sid-1', 3, 1)
+
+    await mutateSession(gw, 'sid-1', 'model', { model: 'm1' })
+    expect(mutation(request)).toMatchObject({ expected_generation: 2, expected_revision: 5 })
   })
 })
 

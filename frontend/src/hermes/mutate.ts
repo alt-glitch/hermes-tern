@@ -15,6 +15,8 @@ type Gw = Pick<GatewayClient, 'request'>
 interface SessionFence {
   revision?: number
   execution_generation?: number
+  maxRevision: number
+  maxGeneration: number
 }
 
 const fences = new WeakMap<Gw, Map<string, SessionFence>>()
@@ -23,8 +25,19 @@ function fenceFor(gw: Gw, sid: string): SessionFence | undefined {
   return fences.get(gw)?.get(sid)
 }
 
-/** Records a gateway-reported revision and/or execution generation for `(gw, sid)`. */
-export function rememberFence(gw: Gw, sid: string, revision: unknown, generation: unknown): void {
+/**
+ * Records a gateway-reported revision and/or execution generation for `(gw, sid)`.
+ * Non-authoritative updates (async `session.info` events) are monotonic so delayed events never
+ * regress a newer fence; authoritative updates (`session.resume` / `session.mutate`) set the exact
+ * tuple returned by the gateway.
+ */
+export function rememberFence(
+  gw: Gw,
+  sid: string,
+  revision: unknown,
+  generation: unknown,
+  authoritative = false
+): void {
   if (!sid) {
     return
   }
@@ -36,23 +49,42 @@ export function rememberFence(gw: Gw, sid: string, revision: unknown, generation
     fences.set(gw, bySession)
   }
 
-  const prev = bySession.get(sid) ?? {}
-  const next: SessionFence = {
-    ...(isSafeInteger(revision) ? { revision } : prev.revision !== undefined ? { revision: prev.revision } : {}),
-    ...(isSafeInteger(generation)
-      ? { execution_generation: generation }
-      : prev.execution_generation !== undefined
-        ? { execution_generation: prev.execution_generation }
-        : {})
+  const prev = bySession.get(sid) ?? { maxGeneration: -1, maxRevision: -1 }
+  const rev = isSafeInteger(revision) ? revision : undefined
+  const gen = isSafeInteger(generation) ? generation : undefined
+
+  if (rev === undefined && gen === undefined) {
+    return
   }
 
-  if (next.revision !== undefined || next.execution_generation !== undefined) {
-    bySession.set(sid, next)
+  if (!authoritative) {
+    if ((rev !== undefined && rev < prev.maxRevision) || (gen !== undefined && gen < prev.maxGeneration)) {
+      return
+    }
   }
+
+  const genAdvanced = gen !== undefined && prev.execution_generation !== undefined && gen > prev.execution_generation
+  const nextRev = rev !== undefined ? rev : genAdvanced ? undefined : prev.revision
+  const nextGen = gen !== undefined ? gen : prev.execution_generation
+  const next: SessionFence = {
+    ...(nextRev !== undefined ? { revision: nextRev } : {}),
+    ...(nextGen !== undefined ? { execution_generation: nextGen } : {}),
+    maxGeneration: authoritative && gen !== undefined ? gen : Math.max(prev.maxGeneration, gen ?? -1),
+    maxRevision: authoritative && rev !== undefined ? rev : Math.max(prev.maxRevision, rev ?? -1)
+  }
+
+  bySession.set(sid, next)
 }
 
 function clearFence(gw: Gw, sid: string): void {
-  fences.get(gw)?.delete(sid)
+  const bySession = fences.get(gw)
+  const prev = bySession?.get(sid)
+
+  if (!bySession || !prev) {
+    return
+  }
+
+  bySession.set(sid, { maxGeneration: prev.maxGeneration, maxRevision: prev.maxRevision })
 }
 
 function isFenceConflict(error: unknown): boolean {
@@ -128,7 +160,7 @@ export async function currentGeneration(gw: Gw, sid: string): Promise<number> {
     throw new Error('The session did not report its execution generation; try again.')
   }
 
-  rememberFence(gw, sid, 'revision' in snapshot ? snapshot.revision : undefined, generation)
+  rememberFence(gw, sid, 'revision' in snapshot ? snapshot.revision : undefined, generation, true)
 
   return generation
 }
@@ -158,7 +190,8 @@ async function sendMutation(
     gw,
     sid,
     'revision' in result ? result['revision'] : undefined,
-    'execution_generation' in result ? result['execution_generation'] : undefined
+    'execution_generation' in result ? result['execution_generation'] : undefined,
+    true
   )
 
   return result
@@ -212,7 +245,7 @@ export async function mutateSession(
     throw new Error('The session did not report its revision; try again.')
   }
 
-  rememberFence(gw, sid, snapshot.revision, snapshot.execution_generation)
+  rememberFence(gw, sid, snapshot.revision, snapshot.execution_generation, true)
 
   const body = typeof payload === 'function' ? payload(snapshot) : payload
 

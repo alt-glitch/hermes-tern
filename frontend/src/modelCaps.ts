@@ -11,13 +11,10 @@ const known = new Map<string, ModelCapabilities>()
 
 type Gw = Pick<GatewayClient, 'request'>
 
-interface CachedOptions {
-  result: ModelOptionsResult
-  sid: string | null
-}
+const optionsCache = new WeakMap<Gw, Map<string, ModelOptionsResult>>()
+const inflightOptions = new WeakMap<Gw, Map<string, Promise<ModelOptionsResult>>>()
 
-const optionsCache = new WeakMap<Gw, CachedOptions>()
-const inflightOptions = new WeakMap<Gw, Promise<ModelOptionsResult>>()
+const sidKey = (sid: string | null) => sid ?? ''
 
 /** Keeps every listed model's capabilities, by provider and model. */
 export function rememberCaps(providers: readonly ModelOptionProvider[]) {
@@ -28,33 +25,47 @@ export function rememberCaps(providers: readonly ModelOptionProvider[]) {
   }
 }
 
-/** The last `model.options` payload fetched on `gw` (for stale-while-revalidate picker opens). */
-export function cachedModelOptions(gw: Gw): ModelOptionsResult | undefined {
-  return optionsCache.get(gw)?.result
+/** The last `model.options` payload fetched on `gw` for session `sid` (for stale-while-revalidate picker opens). */
+export function cachedModelOptions(gw: Gw, sid: string | null): ModelOptionsResult | undefined {
+  return optionsCache.get(gw)?.get(sidKey(sid))
 }
 
-/** Fetches `model.options` on `gw`, deduplicating concurrent calls and caching the result. */
+/** Fetches `model.options` on `gw` for `sid`, deduplicating concurrent calls per session and caching the result. */
 export async function fetchModelOptions(gw: Gw, sid: string | null): Promise<ModelOptionsResult> {
-  const existing = inflightOptions.get(gw)
+  const key = sidKey(sid)
+  let bySid = inflightOptions.get(gw)
+  const existing = bySid?.get(key)
 
   if (existing) {
     return existing
   }
 
+  if (!bySid) {
+    bySid = new Map()
+    inflightOptions.set(gw, bySid)
+  }
+
   const req = rpc(gw, 'model.options', sid ? { session_id: sid } : {})
     .then(r => {
       rememberCaps(r.providers ?? [])
-      optionsCache.set(gw, { result: r, sid })
+      let cache = optionsCache.get(gw)
+
+      if (!cache) {
+        cache = new Map()
+        optionsCache.set(gw, cache)
+      }
+
+      cache.set(key, r)
 
       return r
     })
     .finally(() => {
-      if (inflightOptions.get(gw) === req) {
-        inflightOptions.delete(gw)
+      if (bySid.get(key) === req) {
+        bySid.delete(key)
       }
     })
 
-  inflightOptions.set(gw, req)
+  bySid.set(key, req)
 
   return req
 }
