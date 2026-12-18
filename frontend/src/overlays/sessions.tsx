@@ -90,8 +90,23 @@ export function openSessionPicker(host: SessionsHost, reader: TranscriptReader =
     const next = { all: new Listing(ports, {}, true), here: new Listing(ports, { workspace }, true) }
     listings = next
 
+    const hereRead = next.here.read()
+    const allRead = next.all.read()
+
     try {
-      await Promise.all([next.here.read(), next.all.read()])
+      await hereRead
+
+      if (next.here.rows.length) {
+        tab = 'here'
+        selected = next.here.rows.find(s => !isCurrent(s))?.id ?? next.here.rows[0]?.id
+        state = 'ready'
+        host.changed()
+        void allRead.catch(() => undefined)
+
+        return
+      }
+
+      await allRead
     } catch {
       state = 'error'
       host.changed()
@@ -242,46 +257,91 @@ export function openSessionPicker(host: SessionsHost, reader: TranscriptReader =
     return true
   }
 
+  let viewCache:
+    | {
+        tab: Tab
+        query: string
+        baseRows: readonly ListedSession[]
+        searchRows: readonly ListedSession[] | undefined
+        loading: boolean
+        minute: number
+        hits: Record<string, [number, number][]>
+        items: ListedSession[]
+        pickerItems: ReturnType<typeof itemOf>[]
+        currentIds: string[]
+        order: (string | PickerGroup)[]
+        shown: string[]
+      }
+    | undefined
+
   const view = (now: number) => {
     search.set(query, tab === 'here' ? workspace : undefined)
-    // Browsing All: pinned first, then this project's, then the rest, each newest first.
-    const rank0 = (x: ListedSession) => (x.pinned ? 0 : tab === 'all' && here(x) ? 1 : 2)
-    const list = query ? rows() : [...rows()].sort((a, b) => rank0(a) - rank0(b))
-    // The label leads the searched text, so a title hit ranks first and its marks land in the label.
-    const ranked = rank(list, query, s => `${sessionLabel(s)}\n${s.preview} ${s.cwd} ${s.branch} ${s.id}`, { scattered: false })
-    const hits: Record<string, [number, number][]> = {}
-    const order: (string | PickerGroup)[] = []
-    // The gateway's matches the loaded rows did not rank (not loaded, or matched on an id or an older segment's title), after them.
-    const ranks = new Set(ranked.flatMap(r => [r.item.id, r.item.conversation]))
-    const found = query ? (search.listing?.rows ?? []).filter(s => !ranks.has(s.id) && !ranks.has(s.conversation)) : []
+    const baseRows = rows()
+    const searchRows = query ? search.listing?.rows : undefined
+    const loading = Boolean(showing()?.loading)
+    const minute = Math.floor(now / 60_000)
 
-    if (query) {
-      const ids = [...ranked.map(r => r.item.id), ...found.map(s => s.id)]
-      order.push({ count: ids.length, group: 'matches', label: 'Matches' }, ...ids)
-    } else {
-      const groups = new Map<string, string[]>()
-      const add = (label: string, id: string) => groups.set(label, [...(groups.get(label) ?? []), id])
+    if (
+      !viewCache ||
+      viewCache.tab !== tab ||
+      viewCache.query !== query ||
+      viewCache.baseRows !== baseRows ||
+      viewCache.searchRows !== searchRows ||
+      viewCache.loading !== loading ||
+      viewCache.minute !== minute
+    ) {
+      // Browsing All: pinned first, then this project's, then the rest, each newest first.
+      const rank0 = (x: ListedSession) => (x.pinned ? 0 : tab === 'all' && here(x) ? 1 : 2)
+      const list = query ? baseRows : [...baseRows].sort((a, b) => rank0(a) - rank0(b))
+      // The label leads the searched text, so a title hit ranks first and its marks land in the label.
+      const ranked = rank(list, query, s => `${sessionLabel(s)}\n${s.preview} ${s.cwd} ${s.branch} ${s.id}`, { scattered: false })
+      const hits: Record<string, [number, number][]> = {}
+      const order: (string | PickerGroup)[] = []
+      // The gateway's matches the loaded rows did not rank (not loaded, or matched on an id or an older segment's title), after them.
+      const ranks = new Set(ranked.flatMap(r => [r.item.id, r.item.conversation]))
+      const found = query ? (searchRows ?? []).filter(s => !ranks.has(s.id) && !ranks.has(s.conversation)) : []
 
-      for (const s of list) {
-        add(s.pinned ? 'Pinned' : tab === 'all' && here(s) && workspace ? `In ${basename(workspace)}` : dayOf(s.lastActive, now), s.id)
+      if (query) {
+        const ids = [...ranked.map(r => r.item.id), ...found.map(s => s.id)]
+        order.push({ count: ids.length, group: 'matches', label: 'Matches' }, ...ids)
+      } else {
+        const groups = new Map<string, string[]>()
+
+        for (const s of list) {
+          const label = s.pinned ? 'Pinned' : tab === 'all' && here(s) && workspace ? `In ${basename(workspace)}` : dayOf(s.lastActive, now)
+          const bucket = groups.get(label)
+
+          if (bucket) {
+            bucket.push(s.id)
+          } else {
+            groups.set(label, [s.id])
+          }
+        }
+
+        for (const [label, ids] of groups) {
+          order.push({ count: ids.length, group: label, label }, ...ids)
+        }
       }
 
-      for (const [label, ids] of groups) {
-        order.push({ count: ids.length, group: label, label }, ...ids)
+      if (loading) {
+        order.push({ group: 'loading', label: 'Loading more…' })
       }
-    }
 
-    if (showing()?.loading) {
-      order.push({ group: 'loading', label: 'Loading more…' })
-    }
-
-    for (const { item, positions } of ranked) {
-      if (positions.length) {
-        hits[item.id] = hitRuns(positions, sessionLabel(item).length)
+      for (const { item, positions } of ranked) {
+        if (positions.length) {
+          hits[item.id] = hitRuns(positions, sessionLabel(item).length)
+        }
       }
+
+      const items = [...baseRows, ...found]
+      const pickerItems = items.map(x => itemOf(x, now, tab === 'all' && !here(x)))
+      const currentIds = items.filter(isCurrent).map(x => x.id)
+      const nextShown = order.filter((o): o is string => typeof o === 'string')
+
+      viewCache = { baseRows, currentIds, hits, items, loading, minute, order, pickerItems, query, searchRows, shown: nextShown, tab }
     }
 
-    shown = order.filter((o): o is string => typeof o === 'string')
+    shown = viewCache.shown
 
     if (!selected || !shown.includes(selected)) {
       selected = shown[0]
@@ -295,7 +355,7 @@ export function openSessionPicker(host: SessionsHost, reader: TranscriptReader =
       loader.select(selected)
     }
 
-    return { hits, items: [...rows(), ...found], order }
+    return { currentIds: viewCache.currentIds, hits: viewCache.hits, order: viewCache.order, pickerItems: viewCache.pickerItems }
   }
 
   /** A tab with its count of loaded rows, `200+` while the store may hold more. */
@@ -312,7 +372,7 @@ export function openSessionPicker(host: SessionsHost, reader: TranscriptReader =
     node: id => {
       nodeId = id
       const now = Date.now()
-      const { hits, items, order } = view(now)
+      const { currentIds, hits, order, pickerItems } = view(now)
       const s = find(selected)
       const project = workspace ? basename(workspace) : 'This folder'
       const pane = s
@@ -347,12 +407,12 @@ export function openSessionPicker(host: SessionsHost, reader: TranscriptReader =
           ]}
           key={KEY}
           {...optional('confirm', deleting ? { act: 'confirm', label: 'Delete', text: `Delete “${sessionLabel(find(deleting) ?? { preview: '', title: '' })}”?` } : undefined)}
-          current={items.filter(isCurrent).map(x => x.id)}
+          current={currentIds}
           empty={tab === 'here' ? `No sessions in ${project} yet. Tab shows every folder.` : 'No saved sessions yet'}
           focus={focus}
           hits={hits}
           icon="history"
-          items={items.map(x => itemOf(x, now, tab === 'all' && !here(x)))}
+          items={pickerItems}
           layout="cards"
           noun="sessions"
           onAction={{
@@ -406,7 +466,7 @@ export function openSessionPicker(host: SessionsHost, reader: TranscriptReader =
           tab={tab}
           tabs={[tabOf('here', project), tabOf('all', 'All folders')]}
           title="Sessions"
-          total={items.length}
+          total={pickerItems.length}
         >
           {pane?.nodes ?? null}
         </picker>

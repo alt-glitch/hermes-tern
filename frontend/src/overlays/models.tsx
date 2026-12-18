@@ -6,20 +6,21 @@
 // `cli.exec` so new sessions start on the chosen model. The effort strip picks the reasoning effort
 // to go with it (Ctrl+E steps it) and, for a model with a fast tier, Fast (Ctrl+F).
 
-import type { ConfigSetResult, ModelOptionProvider } from '@hermes/shared/gateway-events'
+import type { ConfigSetResult, ModelOptionProvider, ModelOptionsResult } from '@hermes/shared/gateway-events'
 import { modelSearchText } from '@hermes/shared/model-search-text'
-import type { JSX, Key, KvItem, PickerColumn, PickerGroup, PickerItem, PickerScope } from '@stencil-hq/tern'
+import type { Key, PickerColumn, PickerGroup, PickerItem, PickerScope } from '@stencil-hq/tern'
 
 import type { ChatPorts } from '../app/ports.js'
 import { optional } from '../core/assert.js'
 import { errorText } from '../core/errors.js'
 import { mutateSession, parseModelArg } from '../hermes/mutate.js'
 import { providerDisplayNames } from '../hermes/providers.js'
-import { rememberCaps } from '../modelCaps.js'
+import { cachedModelOptions, fetchModelOptions } from '../modelCaps.js'
 import { levelsFor } from '../session/effort.js'
 import { setFast } from '../session/fast.js'
 import { rpc } from '../wire/rpc.js'
 
+import { isFastable as fastable, modelCaps as caps, modelItemOf as itemOf, modelPreview as preview, type ModelRow as Row } from './modelsView.js'
 import type { Overlay } from './overlay.js'
 import { editQuery, hitRuns, moveSelection, rank } from './search.js'
 
@@ -28,13 +29,6 @@ export type ModelsHost = Pick<ChatPorts, 'changed' | 'close' | 'gw' | 'open' | '
 
 const KEY = 'models'
 const ALL = 'all'
-
-interface Row {
-  id: string
-  provider: ModelOptionProvider
-  providerName: string
-  model: string
-}
 
 interface Confirm {
   row: Row
@@ -107,7 +101,12 @@ async function mutateModel(host: ModelsHost, value: string, confirmed: boolean):
 }
 
 /** Switches the session's model to `value` (`<model> [--provider <slug>] [--session] [--global]`); persists as default when `--global` is present. */
-export async function switchModel(host: ModelsHost, value: string, confirmed = false): Promise<ConfigSetResult> {
+export async function switchModel(
+  host: ModelsHost,
+  value: string,
+  confirmed = false,
+  onApplied?: () => void
+): Promise<ConfigSetResult> {
   const { global } = parseModelArg(value)
   const { provider, result: r } = await mutateModel(host, value, confirmed)
 
@@ -121,6 +120,7 @@ export async function switchModel(host: ModelsHost, value: string, confirmed = f
 
   if (model) {
     host.session.info = { ...host.session.info, model }
+    onApplied?.()
 
     if (global) {
       try {
@@ -135,6 +135,8 @@ export async function switchModel(host: ModelsHost, value: string, confirmed = f
     host.transcript.notice(
       r.deferred ? `Model switches to ${model}${suffix} from the next turn.` : `Switched to ${model}${suffix}.`
     )
+  } else {
+    onApplied?.()
   }
 
   if (saveError) {
@@ -160,7 +162,12 @@ export function openModelPicker(host: ModelsHost, global = false) {
   let state: 'loading' | 'ready' | 'error' = 'loading'
   let message = ''
   let rows: Row[] = []
+  let rowById = new Map<string, Row>()
+  let items: PickerItem[] = []
+  let columns: PickerColumn[] = []
+  let scopes: PickerScope[] = []
   let providers: { provider: ModelOptionProvider; name: string }[] = []
+  let sortedProviders: { provider: ModelOptionProvider; name: string }[] = []
   let current = ''
   let query = ''
   let scope = ALL
@@ -174,45 +181,102 @@ export function openModelPicker(host: ModelsHost, global = false) {
   let saveDefault = global
   let confirm: Confirm | null = null
   let busy = false
+  let closed = false
+  const openSid = host.session.ref.live
   /** The ids shown, in order, for ↑/↓. */
   let shown: string[] = []
+  let viewCache:
+    | {
+        rows: Row[]
+        query: string
+        scope: string
+        hits: Record<string, [number, number][]>
+        order: (string | PickerGroup)[]
+        shown: string[]
+      }
+    | undefined
 
-  const load = async () => {
-    state = 'loading'
-    host.changed()
-
-    try {
-      const sid = host.session.ref.live
-      const r = await rpc(host.gw, 'model.options', sid ? { session_id: sid } : {})
-      const list = r.providers ?? []
-      rememberCaps(list)
-      const names = providerDisplayNames(list)
-      providers = list.map((provider, i) => ({ name: names[i] ?? provider.name, provider }))
-      rows = providers.flatMap(({ provider, name }) =>
-        (provider.models ?? []).map(model => ({
-          id: `${provider.slug}\t${model}`,
+  const applyOptions = (r: ModelOptionsResult, preserveSelection: boolean) => {
+    const list = r.providers ?? []
+    const names = providerDisplayNames(list)
+    providers = list.map((provider, i) => ({ name: names[i] ?? provider.name, provider }))
+    sortedProviders = [...providers].sort(
+      (a, b) => Number(Boolean(b.provider.is_current)) - Number(Boolean(a.provider.is_current))
+    )
+    rows = providers.flatMap(({ provider, name }) =>
+      (provider.models ?? []).map(model => {
+        const id = `${provider.slug}\t${model}`
+        const row: Row = {
+          id,
+          item: itemOf(provider, name, model, id),
           model,
           provider,
-          providerName: name
-        }))
-      )
-      const currentProvider = list.find(p => p.is_current)?.slug ?? r.provider ?? ''
-      current =
-        rows.find(row => row.model === r.model && row.provider.slug === currentProvider)?.id ??
-        rows.find(row => row.model === r.model)?.id ??
-        ''
+          providerName: name,
+          searchText: `${modelSearchText(model)} ${name} ${provider.slug}`
+        }
+
+        return row
+      })
+    )
+    rowById = new Map(rows.map(row => [row.id, row]))
+    items = rows.map(row => row.item)
+    const priced = rows.some(row => row.provider.pricing?.[row.model])
+    columns = priced ? [{ format: 'price', head: '$/M', id: 'price', priority: 2 }] : []
+    scopes = [
+      { count: rows.length, icon: 'list', id: ALL, label: 'All models' },
+      ...providers.map(({ provider, name }) => ({
+        count: provider.models?.length ?? 0,
+        ...optional('dot', provider.warning ? ('warning' as const) : undefined),
+        group: 'Providers',
+        id: `provider:${provider.slug}`,
+        label: name,
+        mark: { seed: provider.slug, text: name }
+      }))
+    ]
+    const currentProvider = list.find(p => p.is_current)?.slug ?? r.provider ?? ''
+    current =
+      rows.find(row => row.model === r.model && row.provider.slug === currentProvider)?.id ??
+      rows.find(row => row.model === r.model)?.id ??
+      ''
+
+    if (!preserveSelection || !selected || !rowById.has(selected)) {
       selected = current || rows[0]?.id
-      state = 'ready'
+    }
+
+    viewCache = undefined
+    state = 'ready'
+  }
+
+  const load = async (background = false) => {
+    if (!background) {
+      state = 'loading'
+      host.changed()
+    }
+
+    try {
+      const r = await fetchModelOptions(host.gw, openSid)
+
+      if (closed) {
+        return
+      }
+
+      applyOptions(r, background)
     } catch (error) {
-      state = 'error'
-      message = errorText(error)
+      if (closed) {
+        return
+      }
+
+      if (!background || state !== 'ready') {
+        state = 'error'
+        message = errorText(error)
+      }
     }
 
     host.changed()
   }
 
   const choose = async (id: string | undefined, confirmed = false) => {
-    const row = rows.find(r => r.id === id)
+    const row = id ? rowById.get(id) : undefined
 
     if (!row || busy) {
       return
@@ -224,13 +288,11 @@ export function openModelPicker(host: ModelsHost, global = false) {
       const target = saveDefault
         ? `${pickerValue(row.model, row.provider.slug)} --global`
         : pickerValue(row.model, row.provider.slug)
-      const r = await switchModel(host, target, confirmed)
+      const r = await switchModel(host, target, confirmed, () => host.close(overlay))
 
       if (r.confirm_required) {
         confirm = { row, text: r.confirm_message || r.warning || `${row.model} is expensive. Switch anyway?` }
       } else {
-        host.close(overlay)
-
         // The effort goes with the model when it changed.
         if (levelsFor(caps(row)).some(l => l.id === effort) && effort !== startEffort) {
           await host.setEffort(effort, saveDefault ? 'global' : 'session')
@@ -251,43 +313,56 @@ export function openModelPicker(host: ModelsHost, global = false) {
   }
 
   const view = () => {
-    const inScope = scope === ALL ? rows : rows.filter(r => `provider:${r.provider.slug}` === scope)
-    const ranked = rank(inScope, query, r => `${modelSearchText(r.model)} ${r.providerName} ${r.provider.slug}`)
-    const hits: Record<string, [number, number][]> = {}
-    const order: (string | PickerGroup)[] = []
+    if (!viewCache || viewCache.rows !== rows || viewCache.query !== query || viewCache.scope !== scope) {
+      const inScope = scope === ALL ? rows : rows.filter(r => `provider:${r.provider.slug}` === scope)
+      const ranked = rank(inScope, query, r => r.searchText)
+      const byProvider = new Map<ModelOptionProvider, typeof ranked>()
 
-    // The current provider's group leads, then the backend's order.
-    const groups = [...providers].sort(
-      (a, b) => Number(Boolean(b.provider.is_current)) - Number(Boolean(a.provider.is_current))
-    )
+      for (const entry of ranked) {
+        const list = byProvider.get(entry.item.provider)
 
-    for (const { provider, name } of groups) {
-      const mine = ranked.filter(r => r.item.provider === provider)
-
-      if (!mine.length) {
-        continue
-      }
-
-      if (scope === ALL) {
-        order.push({ count: mine.length, group: provider.slug, label: name })
-      }
-
-      for (const { item, positions } of mine) {
-        order.push(item.id)
-
-        if (positions.length) {
-          hits[item.id] = hitRuns(positions, item.model.length)
+        if (list) {
+          list.push(entry)
+        } else {
+          byProvider.set(entry.item.provider, [entry])
         }
       }
+
+      const hits: Record<string, [number, number][]> = {}
+      const order: (string | PickerGroup)[] = []
+      const nextShown: string[] = []
+
+      for (const { provider, name } of sortedProviders) {
+        const mine = byProvider.get(provider)
+
+        if (!mine?.length) {
+          continue
+        }
+
+        if (scope === ALL) {
+          order.push({ count: mine.length, group: provider.slug, label: name })
+        }
+
+        for (const { item, positions } of mine) {
+          order.push(item.id)
+          nextShown.push(item.id)
+
+          if (positions.length) {
+            hits[item.id] = hitRuns(positions, item.model.length)
+          }
+        }
+      }
+
+      viewCache = { hits, order, query, rows, scope, shown: nextShown }
     }
 
-    shown = order.filter(o => typeof o === 'string')
+    shown = viewCache.shown
 
     if (!selected || !shown.includes(selected)) {
       selected = shown[0]
     }
 
-    return { hits, order }
+    return { hits: viewCache.hits, order: viewCache.order }
   }
 
   const overlay: Overlay = {
@@ -295,22 +370,7 @@ export function openModelPicker(host: ModelsHost, global = false) {
     modal: true,
     node: () => {
       const { hits, order } = view()
-      const priced = rows.some(r => r.provider.pricing?.[r.model])
-      const columns: PickerColumn[] = priced ? [{ format: 'price', head: '$/M', id: 'price', priority: 2 }] : []
-
-      const scopes: PickerScope[] = [
-        { count: rows.length, icon: 'list', id: ALL, label: 'All models' },
-        ...providers.map(({ provider, name }) => ({
-          count: provider.models?.length ?? 0,
-          ...optional('dot', provider.warning ? ('warning' as const) : undefined),
-          group: 'Providers',
-          id: `provider:${provider.slug}`,
-          label: name,
-          mark: { seed: provider.slug, text: name }
-        }))
-      ]
-
-      const row = rows.find(r => r.id === selected)
+      const row = selected ? rowById.get(selected) : undefined
       const levels = levelsFor(row && caps(row))
 
       return (
@@ -333,7 +393,7 @@ export function openModelPicker(host: ModelsHost, global = false) {
           {...optional('empty', query ? undefined : 'No models in this scope')}
           hits={hits}
           icon="cpu"
-          items={rows.map(itemOf)}
+          items={items}
           layout="rows"
           {...optional('message', state === 'error' ? message : undefined)}
           noun="models"
@@ -399,6 +459,9 @@ export function openModelPicker(host: ModelsHost, global = false) {
         </picker>
       )
     },
+    onClose: () => {
+      closed = true
+    },
     onKey: (k: Key) => {
       if (confirm) {
         if (k.name === 'enter' || k.name === 'y') {
@@ -423,7 +486,7 @@ export function openModelPicker(host: ModelsHost, global = false) {
       }
 
       if (k.ctrl && k.name === 'e') {
-        const row = rows.find(r => r.id === selected)
+        const row = selected ? rowById.get(selected) : undefined
         const levels = levelsFor(row && caps(row))
         const at = levels.findIndex(l => l.id === effort)
         effort = levels[(at + (k.shift ? levels.length - 1 : 1)) % levels.length]?.id ?? effort
@@ -438,7 +501,7 @@ export function openModelPicker(host: ModelsHost, global = false) {
       }
 
       if (k.ctrl && k.name === 'f') {
-        const row = rows.find(r => r.id === selected)
+        const row = selected ? rowById.get(selected) : undefined
 
         if (row && fastable(row)) {
           fast = !fast
@@ -473,90 +536,12 @@ export function openModelPicker(host: ModelsHost, global = false) {
     }
   }
 
-  host.open(overlay)
-  void load()
-}
+  const cached = cachedModelOptions(host.gw, openSid)
 
-const caps = (row: Row) => row.provider.capabilities?.[row.model]
-
-/** The model has a fast tier on its provider. */
-const fastable = (row: Row) => Boolean(caps(row)?.fast || caps(row)?.ultrafast)
-
-function itemOf(row: Row): PickerItem {
-  const price = row.provider.pricing?.[row.model]
-  const caps = row.provider.capabilities?.[row.model]
-  const free = Boolean(price?.free)
-  const unavailable = row.provider.unavailable_models?.includes(row.model)
-
-  return {
-    badges: [
-      ...(free ? [{ text: 'free', tone: 'success' as const }] : []),
-      ...(caps?.ultrafast
-        ? [{ text: 'ultrafast', tone: 'info' as const }]
-        : caps?.fast
-          ? [{ text: 'fast', tone: 'info' as const }]
-          : [])
-    ],
-    ...optional('disabled', unavailable ? `${row.providerName} doesn't offer ${row.model} on this plan` : undefined),
-    ...optional(
-      'facts',
-      price && !free && price.input
-        ? { price: `${price.input}·${price.output}` }
-        : free
-          ? { price: 'free' }
-          : undefined
-    ),
-    id: row.id,
-    label: row.model,
-    mono: true,
-    title: `${row.providerName} · ${row.model}`
+  if (cached) {
+    applyOptions(cached, false)
   }
-}
 
-function preview(row: Row, isCurrent: boolean): JSX.Element[] {
-  const caps = row.provider.capabilities?.[row.model]
-  const price = row.provider.pricing?.[row.model]
-
-  const facts: KvItem[] = [
-    { k: [{ t: 'Provider' }], v: row.providerName },
-    ...(price && (price.input || price.free)
-      ? [
-          {
-            k: [{ t: 'Price' }],
-            v: [{ s: 'mono', t: price.free ? 'free' : `${price.input} in · ${price.output} out` }]
-          }
-        ]
-      : []),
-    ...(caps
-      ? [
-          { k: [{ t: 'Reasoning' }], v: [{ s: 'mono', t: caps.reasoning ? 'yes' : 'no' }] },
-          { k: [{ t: 'Fast mode' }], v: [{ s: 'mono', t: caps.fast || caps.ultrafast ? 'yes' : 'no' }] }
-        ]
-      : []),
-    ...(row.provider.api_url ? [{ k: [{ t: 'Endpoint' }], v: [{ s: 'mono dim', t: row.provider.api_url }] }] : [])
-  ]
-
-  const short = row.model.split('/').at(-1) ?? row.model
-
-  return [
-    <text key="title" role="omp.picker.title" text={short} />,
-    <text
-      key="id"
-      spans={[{ s: 'mono', t: `${row.provider.slug}/${row.model}` }]}
-      title={row.model}
-      truncate="middle"
-    />,
-    <row gap="xs" key="badges" wrap>
-      {isCurrent ? <badge key="current" text="current" tone="success" /> : null}
-      {caps?.reasoning ? <badge key="reasoning" text="reasoning" /> : null}
-      {caps?.fast || caps?.ultrafast ? (
-        <badge key="fast" text={caps.ultrafast ? 'ultrafast' : 'fast'} tone="info" />
-      ) : null}
-      {price?.free ? <badge key="free" text="free" tone="success" /> : null}
-    </row>,
-    <kv items={facts} key="facts" />,
-    ...(row.provider.warning
-      ? [<text key="warning" spans={[{ s: 'warning', t: row.provider.warning }]} wrap="word" />]
-      : [])
-  ]
+  host.open(overlay)
+  void load(Boolean(cached))
 }

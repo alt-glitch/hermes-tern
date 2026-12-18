@@ -8,6 +8,8 @@ import { join } from 'node:path'
 import { type Key, plain } from '@stencil-hq/tern'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { liveSessionId } from '../core/ids.js'
+
 import { FakeGateway, fakeTern, given, key, must, type Reply } from './fakes.js'
 
 vi.mock('@hermes/shared/prompt-history', () => ({ append: () => undefined, load: () => [] }))
@@ -259,6 +261,84 @@ describe('App: fast mode', () => {
     await press(key('enter'))
     await settle()
     expect(sent('cli.exec')).toEqual([])
+  })
+
+  it('re-opens the model picker immediately from cache while refreshing in the background', async () => {
+    let resolveRefresh!: (v: unknown) => void
+    let calls = 0
+    const { app, press } = setup({
+      'model.options': () => {
+        calls += 1
+
+        if (calls === 1) {
+          return {
+            model: 'a',
+            provider: 'p',
+            providers: [{ is_current: true, models: ['a', 'b'], name: 'P', slug: 'p' }]
+          }
+        }
+
+        return new Promise(resolve => {
+          resolveRefresh = resolve
+        })
+      }
+    })
+    given.info(app, { model: 'a', reasoning_effort: 'medium' })
+
+    openModelPicker(app)
+    await settle()
+    await press(key('escape'))
+
+    openModelPicker(app)
+    expect(app.overlays.at(-1)?.node('layer.models')).toMatchObject({ props: { state: 'ready', total: 2 } })
+
+    resolveRefresh({
+      model: 'a',
+      provider: 'p',
+      providers: [{ is_current: true, models: ['a', 'b', 'c'], name: 'P', slug: 'p' }]
+    })
+    await settle()
+    expect(app.overlays.at(-1)?.node('layer.models')).toMatchObject({ props: { state: 'ready', total: 3 } })
+  })
+
+  it('isolates model.options cache and in-flight requests per session and ignores refreshes after close', async () => {
+    const pending = new Map<string, (v: unknown) => void>()
+    const { app, press } = setup({
+      'model.options': p => {
+        const sid = String(p['session_id'] ?? '')
+
+        return new Promise(resolve => {
+          pending.set(sid, resolve)
+        })
+      }
+    })
+    given.info(app, { model: 'a', reasoning_effort: 'medium' })
+
+    openModelPicker(app)
+    expect(pending.has('s1')).toBe(true)
+
+    // Close before s1's refresh resolves, then switch to s2 and open /model: s2 gets its own request and does not show s1's cache.
+    await press(key('escape'))
+    pending.get('s1')?.({
+      model: 'a',
+      provider: 'p',
+      providers: [{ is_current: true, models: ['a'], name: 'P', slug: 'p' }]
+    })
+    await settle()
+    expect(app.overlays).toHaveLength(0)
+
+    app.session.ref = { ...app.session.ref, live: liveSessionId('s2') }
+    openModelPicker(app)
+    expect(app.overlays.at(-1)?.node('layer.models')).toMatchObject({ props: { state: 'loading' } })
+    expect(pending.has('s2')).toBe(true)
+
+    pending.get('s2')?.({
+      model: 'b',
+      provider: 'p',
+      providers: [{ is_current: true, models: ['b'], name: 'P', slug: 'p' }]
+    })
+    await settle()
+    expect(app.overlays.at(-1)?.node('layer.models')).toMatchObject({ props: { current: ['p\tb'], state: 'ready' } })
   })
 })
 

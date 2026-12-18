@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { compressReport, SESSION_COMMANDS, type SessionHost } from '../commands/session.js'
 import { liveSessionId } from '../core/ids.js'
-import { mutateSession } from '../hermes/mutate.js'
+import { mutateSession, rememberFence } from '../hermes/mutate.js'
 import { lastTurnRewind, retryText, retryTurnRewind } from '../hermes/rewind.js'
 
 import { must, stub } from './fakes.js'
@@ -83,6 +83,58 @@ describe('session.mutate', () => {
     const seen = vi.fn(() => null)
     expect(await mutateSession(stub({ request }), 'sid-1', 'rewind', seen)).toBeNull()
     expect(seen).toHaveBeenCalledWith(expect.objectContaining({ revision: 3 }))
+  })
+
+  it('reuses a cached fence without a second session.resume, and retries once on revision_conflict', async () => {
+    let resumes = 0
+    let mutates = 0
+    const request = vi.fn(async (method: string) => {
+      if (method === 'session.resume') {
+        resumes += 1
+
+        return { execution_generation: 7, revision: resumes === 1 ? 3 : 5 }
+      }
+
+      mutates += 1
+
+      if (mutates === 2) {
+        throw new Error('revision_conflict')
+      }
+
+      return { execution_generation: 7, revision: mutates === 1 ? 4 : 6, status: 'applied' }
+    })
+    const gw = stub<SessionHost['gw']>({ request })
+
+    await mutateSession(gw, 'sid-1', 'model', { model: 'm1' })
+    expect(resumes).toBe(1)
+
+    // Second mutation uses cached revision 4 -> hits revision_conflict -> refreshes once via session.resume -> retries with 5.
+    await mutateSession(gw, 'sid-1', 'model', { model: 'm2' })
+    expect(resumes).toBe(2)
+    expect(mutates).toBe(3)
+
+    // Third mutation reuses revision 6 returned by the second mutation with no extra session.resume.
+    await mutateSession(gw, 'sid-1', 'model', { model: 'm3' })
+    expect(resumes).toBe(2)
+    expect(mutates).toBe(4)
+  })
+
+  it('ignores delayed non-authoritative session.info fences that would regress revision or generation', async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === 'session.resume') {
+        return { execution_generation: 2, revision: 5 }
+      }
+
+      return { execution_generation: 2, revision: 6, status: 'applied' }
+    })
+    const gw = stub<SessionHost['gw']>({ request })
+
+    rememberFence(gw, 'sid-1', 5, 2)
+    // Delayed session.info from an earlier revision/generation must not regress the cached fence.
+    rememberFence(gw, 'sid-1', 3, 1)
+
+    await mutateSession(gw, 'sid-1', 'model', { model: 'm1' })
+    expect(mutation(request)).toMatchObject({ expected_generation: 2, expected_revision: 5 })
   })
 })
 

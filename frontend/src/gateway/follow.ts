@@ -8,6 +8,7 @@ import type { GatewayClient } from '@hermes/shared/gateway-client'
 import type { AnyGatewayEvent } from '@hermes/shared/gateway-types'
 
 import type { Reconnect } from '../chrome/reconnect.js'
+import { rememberFence } from '../hermes/mutate.js'
 import type { PromptSheets } from '../prompts/sheets.js'
 import type { SessionLifecycle } from '../session/lifecycle.js'
 import type { Transcript } from '../transcript/store.js'
@@ -28,11 +29,20 @@ export type FollowCx = EventCx & {
 }
 
 /** Follows `gw`'s events, requests and exits, then lets the events it held come. */
-export function followGateway(gw: Pick<GatewayClient, 'attached' | 'drain' | 'on'>, cx: FollowCx) {
+export function followGateway(gw: Pick<GatewayClient, 'attached' | 'drain' | 'on' | 'request'>, cx: FollowCx) {
   const log = eventLog(cx.eventLog)
   const dispatch = dispatcher(cx, type => log.unknown(type))
 
   const deliver = (ev: AnyGatewayEvent) => {
+    if (ev.type === 'session.info' && ev.session_id && ev.payload) {
+      rememberFence(
+        gw,
+        ev.session_id,
+        'revision' in ev.payload ? ev.payload['revision'] : undefined,
+        'execution_generation' in ev.payload ? ev.payload['execution_generation'] : undefined
+      )
+    }
+
     if (dispatch(ev) === 'render') {
       cx.changed()
     }
