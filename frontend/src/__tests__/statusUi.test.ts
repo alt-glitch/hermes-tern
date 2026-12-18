@@ -260,6 +260,44 @@ describe('App: fast mode', () => {
     await settle()
     expect(sent('cli.exec')).toEqual([])
   })
+
+  it('re-opens the model picker immediately from cache while refreshing in the background', async () => {
+    let resolveRefresh!: (v: unknown) => void
+    let calls = 0
+    const { app, press } = setup({
+      'model.options': () => {
+        calls += 1
+
+        if (calls === 1) {
+          return {
+            model: 'a',
+            provider: 'p',
+            providers: [{ is_current: true, models: ['a', 'b'], name: 'P', slug: 'p' }]
+          }
+        }
+
+        return new Promise(resolve => {
+          resolveRefresh = resolve
+        })
+      }
+    })
+    given.info(app, { model: 'a', reasoning_effort: 'medium' })
+
+    openModelPicker(app)
+    await settle()
+    await press(key('escape'))
+
+    openModelPicker(app)
+    expect(app.overlays.at(-1)?.node('layer.models')).toMatchObject({ props: { state: 'ready', total: 2 } })
+
+    resolveRefresh({
+      model: 'a',
+      provider: 'p',
+      providers: [{ is_current: true, models: ['a', 'b', 'c'], name: 'P', slug: 'p' }]
+    })
+    await settle()
+    expect(app.overlays.at(-1)?.node('layer.models')).toMatchObject({ props: { state: 'ready', total: 3 } })
+  })
 })
 
 describe('the effort chip and its levels', () => {

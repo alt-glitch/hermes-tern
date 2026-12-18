@@ -123,13 +123,26 @@ export async function storedPage(gw: Requester, filter: SessionFilter, cursor?: 
   return { next: r.next_cursor ?? null, rows: rowsOf(listRow, r.sessions).map(listed) }
 }
 
+const workspaceCache = new Map<string, string>()
+
 /** The folder sessions group under: the git repo holding `cwd`, else `cwd` itself (the CLI's workspace key). */
 export async function workspaceOf(cwd: string): Promise<string> {
+  const cached = workspaceCache.get(cwd)
+
+  if (cached !== undefined) {
+    return cached
+  }
+
   try {
     const { stdout } = await run('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { timeout: 3000 })
+    const resolved = stdout.trim() || cwd
 
-    return stdout.trim() || cwd
+    workspaceCache.set(cwd, resolved)
+
+    return resolved
   } catch {
+    workspaceCache.set(cwd, cwd)
+
     return cwd
   }
 }
