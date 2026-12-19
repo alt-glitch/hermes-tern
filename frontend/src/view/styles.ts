@@ -805,4 +805,157 @@ export const STYLES = css`
   .sf-picker[data-id='layer.background'] .pk-pv {
     width: 60% !important;
   }
+
+  /* ── Mobile & narrow viewports (tern web on phones, narrow split panes) ────────────────────────
+     Only @media (max-width: Npx) is used here — Tern's CSS parser rejects min-width, range
+     syntax, hover and comma media queries. */
+  @media (max-width: 640px) {
+    /* Stack side-by-side picker previews vertically so lists stay readable on 360-430px screens. */
+    .sf-picker .pk-body {
+      flex-direction: column !important;
+    }
+
+    .sf-picker .pk-pv,
+    :is(.sf-picker[data-role='hermes.sessions'], .sf-picker[data-id='layer.sessions']) .pk-pv,
+    .sf-picker[data-id='layer.background'] .pk-pv {
+      width: 100% !important;
+      max-width: 100% !important;
+      max-height: 36vh !important;
+      overflow-y: auto !important;
+      border-left: none !important;
+      border-top: 1px solid var(--l2) !important;
+    }
+
+    /* Full-width overlays & autocomplete cards with unwrapped labels. */
+    .sf-overlay .sf-ov-card,
+    .sf-overlay[data-role='omp.autocomplete'] .sf-ov-card {
+      width: calc(100% - 12px) !important;
+      max-width: calc(100% - 12px) !important;
+    }
+
+    .sf-overlay[data-role='omp.autocomplete'] .sf-item-label {
+      max-width: 100% !important;
+    }
+
+    /* Composer bar: wrap cleanly, truncate long model names so Effort and Send/Stop stay reachable. */
+    [data-role='omp.composer.bar'] {
+      flex-wrap: wrap !important;
+      gap: 6px !important;
+    }
+
+    [data-role='omp.composer.model'] {
+      max-width: 55vw;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    /* Comfortable touch targets (>= 36px) for primary composer, queue, HUD and modal controls. */
+    :is(
+        [data-role='omp.composer.model'],
+        [data-role='omp.composer.effort'],
+        [data-role='omp.composer.send'],
+        [data-role='omp.composer.stop'],
+        [data-role='omp.working.stop'],
+        [data-role='omp.hud.pill'],
+        [data-role='omp.queue.steer'],
+        [data-role='omp.queue.edit'],
+        [data-role='omp.queue.discard'],
+        [data-role='hermes.queue.toggle'],
+        [data-role='hermes.queue.prev'],
+        [data-role='hermes.queue.next'],
+        [data-role='hermes.automation.item'],
+        [data-role='hermes.connect.open'],
+        [data-role='hermes.connect.approve'],
+        [data-role='hermes.connect.retry'],
+        [data-role='hermes.connect.continue'],
+        [data-role='hermes.connect.skip']
+      ) {
+      min-height: 36px !important;
+      padding-top: 6px !important;
+      padding-bottom: 6px !important;
+    }
+
+    .sf-overlay[data-role='omp.overlay.ask'] .sf-list[data-role='omp.ask.options'] .sf-item {
+      min-height: 44px !important;
+      padding: 10px 12px 10px 36px !important;
+    }
+
+    .sf-card[data-role='omp.composer.chip'] > .sf-card-body > [data-role='hermes.composer.remove'] {
+      width: 32px !important;
+      height: 32px !important;
+      margin-right: -2px;
+    }
+
+    /* Wrap HUD pills, queued rows and connect rows instead of overflowing horizontally. */
+    :is([data-role='omp.hud'], [data-role='omp.queue.item'], [data-role='hermes.queue.pages'], [data-role='hermes.connect.row']) {
+      flex-wrap: wrap !important;
+    }
+
+    /* Touchscreens have no hover: keep timestamps and chevrons legible without hovering. */
+    [data-role='hermes.work.time'] {
+      opacity: 0.7;
+    }
+
+    [data-role='hermes.work.chev'] {
+      opacity: 0.75;
+    }
+
+    /* Hide desktop keyboard-shortcut clutter that wastes horizontal space on phones. */
+    [data-role='omp.hud.hint'],
+    [data-role='hermes.ask.keys'],
+    [data-role='omp.working.stop'] .kbd,
+    [data-role='omp.queue.steer'] .kbd,
+    [data-role='omp.queue.edit'] .kbd {
+      display: none !important;
+    }
+
+    /* Tighten indents and clamp horizontal widths so wide code/tables scroll inside their card. */
+    [data-role='hermes.work.detail'],
+    [data-role='hermes.work.thought'] {
+      margin: 2px 0 8px 10px !important;
+    }
+
+    [data-role='hermes.work.group'] > .sf-section-body {
+      margin: 2px 0 6px 4px !important;
+      padding-left: 10px !important;
+    }
+
+    [data-role='hermes.todos'],
+    [data-role='hermes.automation'],
+    [data-role='hermes.reconnect'] {
+      width: calc(100% - 8px) !important;
+      max-width: 100% !important;
+    }
+
+    [data-role='hermes.todos.now'] {
+      max-width: 45vw;
+    }
+
+    [data-role='hermes.user.attachment'] {
+      max-width: 100%;
+    }
+
+    .sf-md pre,
+    .sf-md table,
+    [data-role='hermes.work.detail'] {
+      max-width: 100%;
+      overflow-x: auto;
+      box-sizing: border-box;
+    }
+
+    .sf-status[data-role='hermes.statusline'] {
+      padding: 0 8px;
+    }
+  }
+
+  @media (max-width: 480px) {
+    [data-role='omp.welcome'] [data-role='omp.welcome.logo'] {
+      width: 36px !important;
+      height: 36px !important;
+    }
+
+    [data-role='hermes.connect.launch'] {
+      margin-left: 0;
+    }
+  }
 `

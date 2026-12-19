@@ -140,6 +140,7 @@ export class App implements ChatPorts {
 
     followGateway(this.#gw, {
       ...s,
+      changedStream: kind => this.#renders.requestStream(kind),
       checkFigures: p => this.#act.figures.afterReply(p),
       drain: () => s.queue.drain(),
       eventLog: this.#launch.eventLog,
@@ -184,6 +185,7 @@ export class App implements ChatPorts {
    * Quitting calls it once the sessions detached (or the wait gave up), before Tern closes.
    */
   dispose() {
+    this.#renders.dispose()
     this.#act.dispose()
     disposeStores(this.stores)
   }
