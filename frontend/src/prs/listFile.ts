@@ -30,8 +30,10 @@ export interface PrList {
   prs: { url: string }[]
   /** `owner/repo#number`: the PR whose page to open. */
   selected?: string
-  /** When `selected` was picked, so picking the same PR again opens it again. */
+  /** When `selected` was picked (or the list was opened remotely), so re-clicking triggers again. */
   opened_at?: number
+  /** Set to `'effect'` on remote hosts so `prs/host.luau` routes the open via `EffectCx:open`. */
+  open_via?: 'effect'
   /** The tab `selected` opens on. */
   tab?: PrTab
   /** The review guides by `owner/repo#number`, lower case. */
@@ -41,7 +43,7 @@ export interface PrList {
 export const prListFile = (pane: string, dir = dataDir()) => join(dir, 'panes', `${pane}.prs.json`)
 
 /** The list file's contents for `linked`, with `pick` as the PR to open. */
-export function prList(sessionId: string, cwd: string, linked: Linked, pick?: PrPick, now = Date.now()): PrList {
+export function prList(sessionId: string, cwd: string, linked: Linked, pick?: PrPick, now = Date.now(), openVia?: 'effect'): PrList {
   return {
     cwd,
     prs: linked.refs.map(r => ({ url: r.url })),
@@ -49,7 +51,8 @@ export function prList(sessionId: string, cwd: string, linked: Linked, pick?: Pr
     title: 'This session',
     version: 1,
     ...(Object.keys(linked.guides).length > 0 ? { guides: linked.guides } : {}),
-    ...(pick ? { opened_at: now, selected: `${pick.ref.repository}#${pick.ref.number}` } : {}),
+    ...(pick ? { opened_at: now, selected: `${pick.ref.repository}#${pick.ref.number}` } : openVia ? { opened_at: now } : {}),
+    ...(openVia ? { open_via: openVia } : {}),
     ...(pick?.tab ? { tab: pick.tab } : {})
   }
 }

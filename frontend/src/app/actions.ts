@@ -40,7 +40,7 @@ import { parsePrompt } from '../prompts/parse.js'
 import type { PromptSheets } from '../prompts/sheets.js'
 import type { PrRef } from '../prs/links.js'
 import { type PrTab, prList, writePrList } from '../prs/listFile.js'
-import { openPrs, openUrl } from '../prs/open.js'
+import { isRemoteSession, openPrs, openUrl } from '../prs/open.js'
 import { cycleEffort, DEFAULT_EFFORT } from '../session/effort.js'
 import type { SessionLifecycle } from '../session/lifecycle.js'
 import type { SessionState } from '../session/state.js'
@@ -568,8 +568,9 @@ export class AppActions {
   openPrs(pick?: PrRef, tab?: PrTab) {
     const { chat, launch, state } = this.#cx
     const linked = { guides: chat.prs.guides(), refs: [...chat.prs.entries()] }
+    const openVia = isRemoteSession() ? 'effect' : undefined
     const write = (p?: PrRef) =>
-      writePrList(launch.pane, prList(state.ref.stored ?? '', state.info?.cwd || launch.cwd, linked, p && { ref: p, ...(tab && { tab }) }))
+      writePrList(launch.pane, prList(state.ref.stored ?? '', state.info?.cwd || launch.cwd, linked, p && { ref: p, ...(tab && { tab }) }, undefined, openVia))
 
     void openPrs(
       { entries: () => chat.prs.entries(), notice: (text, tone) => chat.notice(text, tone), purpose: tab === 'guide' ? 'guide' : 'page', writeList: write },

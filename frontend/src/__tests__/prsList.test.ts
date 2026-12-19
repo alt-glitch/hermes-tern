@@ -8,7 +8,7 @@ import { liveSessionId } from '../core/ids.js'
 import { LinkedPrs } from '../prs/linked.js'
 import type { PrRef } from '../prs/links.js'
 import { prList, writePrList } from '../prs/listFile.js'
-import { openPrs } from '../prs/open.js'
+import { isRemoteSession, openPrs } from '../prs/open.js'
 import { parseJson } from '../wire/json.js'
 
 const A: PrRef = { host: 'github.com', number: 7, repository: 'nousresearch/hermes-agent', url: 'https://github.com/NousResearch/hermes-agent/pull/7' }
@@ -107,5 +107,30 @@ describe('opening the PRs', () => {
 
     expect(browsed).toEqual(['https://github.com/alt-glitch/tern-plugins/pull/9'])
     expect(notices).toEqual(["Opened #9 on GitHub. To see pull requests beside the chat, install Tern's PR plugin: tern plugin install github.com/alt-glitch/tern-plugins/prs"])
+  })
+
+  it('on a remote VM session, pulses host effect instead of running tern open (which would render raw JSON)', async () => {
+    const opened: string[] = []
+    const pulses: number[] = []
+
+    await openPrs(
+      { entries: () => [A, B], notice: () => {}, writeList: () => '/data/panes/41.prs.json' },
+      undefined,
+      { browse: () => {}, open: async path => void opened.push(path), pulse: ts => void pulses.push(ts), ready: async () => true, remote: () => true }
+    )
+
+    expect(opened).toEqual([])
+    expect(pulses).toHaveLength(1)
+    expect(prList('stored-1', '/work', { guides: {}, refs: [A] }, undefined, 1234, 'effect')).toMatchObject({
+      open_via: 'effect',
+      opened_at: 1234
+    })
+    expect(
+      isRemoteSession({
+        TERN_IDENTITY: JSON.stringify({ hops: [{ from: '100.108.81.80', host: 'vm', method: 'ssh-key', principal: 'tern@Mac', user: 'kshitij' }] })
+      })
+    ).toBe(true)
+    expect(isRemoteSession({ TERN_IDENTITY: JSON.stringify({ hops: [{ host: 'mac', method: 'local', user: 'kshitij' }] }) })).toBe(false)
+    expect(isRemoteSession({})).toBe(false)
   })
 })
