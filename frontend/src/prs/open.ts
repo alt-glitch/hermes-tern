@@ -40,20 +40,71 @@ export interface OpenPrsHost {
   purpose?: 'guide' | 'page'
 }
 
+/** Whether this pane runs on a remote host (connected over SSH/relay rather than a local window). */
+export function isRemoteSession(env: Record<string, string | undefined> = process.env): boolean {
+  const raw = env['TERN_IDENTITY']
+
+  if (!raw) {
+    return false
+  }
+
+  const hops = record(parseJson(raw))?.['hops']
+
+  if (!Array.isArray(hops)) {
+    return false
+  }
+
+  return hops.some(hop => {
+    const h = record(hop)
+
+    if (!h) {
+      return false
+    }
+
+    const method = typeof h['method'] === 'string' ? h['method'].toLowerCase() : ''
+    const from = typeof h['from'] === 'string' ? h['from'].trim() : ''
+
+    return (method !== '' && method !== 'local') || from !== ''
+  })
+}
+
+/** Pulses OSC 1 (icon title) so `prs/host.luau` delivers `EffectCx:open` to attached remote windows. */
+export function pulseEffectOpen(stamp = Date.now()) {
+  if (process.stdout.writable) {
+    process.stdout.write(`\x1b]1;prs:${stamp}\x07`)
+  }
+}
+
 export interface OpenPrsDeps {
   ready(): Promise<boolean>
   /** Runs `tern open` on the list file. */
   open(path: string): Promise<unknown>
   browse(url: string): void
+  /** True on headless remote hosts where `tern open` bypasses window routes and renders raw JSON. */
+  remote?: () => boolean
+  /** Notifies `prs/host.luau` to emit `EffectCx:open` to attached remote windows. */
+  pulse?: (stamp: number) => void
 }
 
-const DEPS: OpenPrsDeps = { browse: openUrl, open: path => run('tern', ['open', path], { timeout: 10_000 }), ready: prsPluginReady }
+const DEPS: OpenPrsDeps = {
+  browse: openUrl,
+  open: path => run('tern', ['open', path], { timeout: 10_000 }),
+  pulse: pulseEffectOpen,
+  ready: prsPluginReady,
+  remote: () => isRemoteSession()
+}
 
 /** Shows the session's PRs, `pick` (else the list) first, beside the chat; on GitHub without the plugin. */
 export async function openPrs(host: OpenPrsHost, pick?: PrRef, deps: OpenPrsDeps = DEPS) {
   const path = host.writeList(pick)
 
   if (path && (await deps.ready())) {
+    if (deps.remote?.()) {
+      ;(deps.pulse ?? pulseEffectOpen)(Date.now())
+
+      return
+    }
+
     // The plugin's route opens or focuses the block and tells Tern it handled the open; `tern open`
     // then exits 1 ("cannot open in a file block") although the block shows, so its result says nothing.
     await deps.open(path).catch(() => undefined)
