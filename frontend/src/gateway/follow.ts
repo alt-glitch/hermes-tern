@@ -26,7 +26,11 @@ export type FollowCx = EventCx & {
   readonly transcript: Pick<Transcript, 'interrupt'>
   /** The development tap's file (HERMES_TERN_EVENT_LOG); empty for none. */
   readonly eventLog: string
+  /** Optional 60 fps streaming render request for high-frequency token/usage events. */
+  changedStream?(kind: string): void
 }
+
+const STREAMING_EVENTS: ReadonlySet<string> = new Set(['message.delta', 'reasoning.delta', 'session.usage'])
 
 /** Follows `gw`'s events, requests and exits, then lets the events it held come. */
 export function followGateway(gw: Pick<GatewayClient, 'attached' | 'drain' | 'on' | 'request'>, cx: FollowCx) {
@@ -44,7 +48,11 @@ export function followGateway(gw: Pick<GatewayClient, 'attached' | 'drain' | 'on
     }
 
     if (dispatch(ev) === 'render') {
-      cx.changed()
+      if (cx.changedStream && STREAMING_EVENTS.has(ev.type)) {
+        cx.changedStream(ev.type)
+      } else {
+        cx.changed()
+      }
     }
   }
 

@@ -43,6 +43,7 @@ interface MainCache {
   copied: string | undefined
   welcomeLogo: string | undefined
   welcomeVersion: string
+  revs: number[]
   children: readonly JSX.Element[]
 }
 
@@ -78,21 +79,11 @@ function mainRegion(cx: FrameCx, entries: readonly Entry[], ctx: TranscriptConte
     prev.welcomeLogo === ctx.welcome.logo &&
     prev.welcomeVersion === ctx.welcome.version
   ) {
-    // Also check whether any earlier turn/compaction mutated in place (e.g. compaction summary or subagent settle).
+    // Check in-place mutations on earlier turns/compactions with a pure integer compare (zero allocations).
     let unchanged = true
 
     for (let i = 0; i < entries.length; i++) {
-      const e = entries[i]
-      const child = prev.children[i]
-
-      if (!e || !child) {
-        unchanged = false
-        break
-      }
-
-      const built = entryNode(e, `main.${e.id}`, ctx)
-
-      if (built !== child) {
+      if (entryRev(entries[i]) !== prev.revs[i]) {
         unchanged = false
         break
       }
@@ -103,7 +94,18 @@ function mainRegion(cx: FrameCx, entries: readonly Entry[], ctx: TranscriptConte
     }
   }
 
-  const children = entries.map(e => entryNode(e, `main.${e.id}`, ctx))
+  const children = new Array<JSX.Element>(entries.length)
+  const revs = new Array<number>(entries.length)
+
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]
+
+    if (e) {
+      children[i] = entryNode(e, `main.${e.id}`, ctx)
+      revs[i] = entryRev(e)
+    }
+  }
+
   mainMemo.set(cx, {
     children,
     copied: ctx.copied,
@@ -111,6 +113,7 @@ function mainRegion(cx: FrameCx, entries: readonly Entry[], ctx: TranscriptConte
     last,
     lastRev,
     len: entries.length,
+    revs,
     welcomeLogo: ctx.welcome.logo,
     welcomeVersion: ctx.welcome.version
   })

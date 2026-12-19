@@ -18,8 +18,44 @@ import { age } from '../time.js'
 import { type ErrorReader, withView } from './registry.js'
 import type { CallView } from './types.js'
 
+const DYNAMIC_TOOLS: ReadonlySet<string> = new Set(['clarify', 'delegate_task', 'manage_connections', 'process_manage'])
+
+interface CachedToolNode {
+  outcome: ToolCall['outcome']
+  image: ToolCall['image']
+  todos: ToolCall['todos']
+  node: JSX.Element
+}
+
+interface CachedToolDetail {
+  outcome: ToolCall['outcome']
+  image: ToolCall['image']
+  todos: ToolCall['todos']
+  detail: JSX.Element[]
+}
+
+const toolNodeCache = new WeakMap<ToolCall, CachedToolNode>()
+const toolDetailCache = new WeakMap<ToolCall, CachedToolDetail>()
+
+function isStaticCompleted(call: ToolCall): boolean {
+  return call.outcome.kind !== 'running' && !call.process && !call.subagents && !call.connect && !DYNAMIC_TOOLS.has(call.name)
+}
+
 /** The `tool` node of one call; the generic card when its view throws. */
 export function toolNode(call: ToolCall, now: number): JSX.Element {
+  if (isStaticCompleted(call)) {
+    const cached = toolNodeCache.get(call)
+
+    if (cached && cached.outcome === call.outcome && cached.image === call.image && cached.todos === call.todos) {
+      return cached.node
+    }
+
+    const node = withView(call, (view, whyFailed) => drawTool(call, view, whyFailed, now))
+    toolNodeCache.set(call, { image: call.image, node, outcome: call.outcome, todos: call.todos })
+
+    return node
+  }
+
   return withView(call, (view, whyFailed) => drawTool(call, view, whyFailed, now))
 }
 
@@ -29,6 +65,19 @@ export function toolNode(call: ToolCall, now: number): JSX.Element {
  * its view throws.
  */
 export function toolDetail(call: ToolCall, now: number): JSX.Element[] {
+  if (isStaticCompleted(call)) {
+    const cached = toolDetailCache.get(call)
+
+    if (cached && cached.outcome === call.outcome && cached.image === call.image && cached.todos === call.todos) {
+      return cached.detail
+    }
+
+    const detail = withView(call, (view, whyFailed) => drawDetail(call, view, whyFailed, now))
+    toolDetailCache.set(call, { detail, image: call.image, outcome: call.outcome, todos: call.todos })
+
+    return detail
+  }
+
   return withView(call, (view, whyFailed) => drawDetail(call, view, whyFailed, now))
 }
 
