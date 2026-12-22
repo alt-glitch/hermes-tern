@@ -139,7 +139,16 @@ function agentCard(a: Subagent, now: number): JSX.Element {
     ) : null
   ]
 
-  return node('col', { aria: `${agentTitle(a)}: ${doing}`, item: 'agent', key: a.key, ref, role: 'omp.tray.card', status }, body)
+  return node('col', { aria: `${agentTitle(a)}: ${doing}`, item: 'agent', key: trayAgentKey(a), ref, role: 'omp.tray.card', status }, body)
+}
+
+/**
+ * An agent card's key in the tray. `a.key` is only unique within one delegation (task `i` of every
+ * delegate_task call is `p<i>`), but the tray lists the agents of all the session's delegations side
+ * by side, so the key is scoped by delegation. It stays put when a `task-<i>` placeholder is renamed.
+ */
+function trayAgentKey(a: Subagent): string {
+  return `${a.delegationId ?? a.id}/${a.key}`
 }
 
 function jobCard(p: BackgroundProcess, now: number): JSX.Element {

@@ -1,4 +1,4 @@
-import type { NodeJson } from '@stencil-hq/tern'
+import { type NodeJson, View } from '@stencil-hq/tern'
 import { describe, expect, it, vi } from 'vitest'
 
 import { trayActions, TrayState } from '../chrome/tray.js'
@@ -83,6 +83,16 @@ describe('omp.tray', () => {
 
     actions.onTray?.['tray.dismiss']?.(ev('tray.dismiss', 'job:proc_1'))
     expect(tray.isDismissed('job:proc_1')).toBe(true)
+  })
+
+  it('keys agent cards per delegation so two delegations running task 0 do not collide', () => {
+    // Every delegate_task call keys its task i `p<i>`; the tray shows all delegations' agents together.
+    const first = makeAgent({ delegationId: 'del-a', id: 'sa-0-a', key: subagentKey('p0') })
+    const second = makeAgent({ delegationId: 'del-b', id: 'sa-0-b', key: subagentKey('p0') })
+    const el = must(trayNode({ agents: [first, second], now: 5000, processes: [] }, {}))
+
+    expect(() => View.from({ main: [el] })).not.toThrow()
+    expect(new Set((tree(el).c ?? []).map(c => c.p?.['key'])).size).toBe(2)
   })
 
   it('sets typeahead on the composer editor while the session is not ready yet', () => {
