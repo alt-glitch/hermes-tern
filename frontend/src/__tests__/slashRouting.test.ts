@@ -65,6 +65,26 @@ beforeEach(() => {
 })
 
 describe('slash name resolution', () => {
+  it.each(['/home/user/Videos/Replays/AI/Clip-eDP-1.mp4', '/tmp/My Clip.mp4 what happened?'])(
+    'sends a leading path unchanged as a prompt: %s', async text => {
+      const { submit } = await started()
+
+      await submit(text)
+
+      expect(gw.methods('slash.exec')).toHaveLength(0)
+      expect(gw.methods('prompt.submit').map(c => c.params['text'])).toEqual([text])
+    }
+  )
+
+  it('keeps a command with a path argument on the command route', async () => {
+    const { submit } = await started()
+
+    await submit('/heartbeat /tmp/MyFile')
+
+    expect(gw.methods('slash.exec').map(c => c.params['command'])).toEqual(['heartbeat /tmp/MyFile'])
+    expect(gw.methods('prompt.submit')).toHaveLength(0)
+  })
+
   it('runs the one command a typed prefix names (Ink: /hea is /heartbeat)', async () => {
     const { submit } = await started()
 
