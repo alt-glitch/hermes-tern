@@ -1042,14 +1042,35 @@ export const STYLES = css`
     color: var(--t2);
   }
 
-  [data-role='hermes.home.pill'][data-tone='warning'] {
-    background: color-mix(in srgb, var(--warn) 14%, transparent);
+  /* Tints are layers of the theme's color at low opacity: a skin's colors are light-dark() pairs,
+     which color-mix() drops in Tern's renderer (the sticky notes below tint the same way). */
+  [data-role='hermes.home.pill'][data-tone='warning'],
+  [data-role='hermes.home.pill'][data-tone='accent'] {
+    position: relative;
+    isolation: isolate;
+    background: transparent;
     color: var(--t1);
   }
 
   [data-role='hermes.home.pill'][data-tone='accent'] {
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
     color: var(--accent-ink);
+  }
+
+  [data-role='hermes.home.pill'][data-tone='warning']::before,
+  [data-role='hermes.home.pill'][data-tone='accent']::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--warn);
+    opacity: 0.14;
+    pointer-events: none;
+  }
+
+  [data-role='hermes.home.pill'][data-tone='accent']::before {
+    background: var(--accent);
+    opacity: 0.12;
   }
 
   [data-role='hermes.home.pill'][data-tone='info'] {
@@ -1109,17 +1130,87 @@ export const STYLES = css`
 
   /* The catch-up leads the morning: an accent ring, not a louder face. */
   [data-role='hermes.home.away'] {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+    position: relative;
+  }
+
+  [data-role='hermes.home.away']::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--accent);
+    opacity: 0.35;
+    pointer-events: none;
   }
 
   [data-role='hermes.home.sub'] {
     font-size: 12.5px !important;
   }
 
-  [data-role='hermes.home.note'] {
-    padding: 6px 0;
-    border-top: 1px solid var(--l1);
-    font: 400 13.5px/20px var(--sans) !important;
+  /* Notes stick to the home as paper notes: a warm tint of the theme's warn color over its card,
+     a soft lift, and a slight alternating tilt that straightens on hover. */
+  [data-role='hermes.home.stickies'] {
+    padding: 4px 2px 6px;
+  }
+
+  [data-role='hermes.home.sticky'] {
+    width: 184px;
+    min-height: 116px;
+    padding: 10px 10px 4px 12px !important;
+    border-radius: 3px 3px 10px 3px;
+    position: relative;
+    isolation: isolate;
+    background: var(--card) !important;
+    box-shadow: 0 1px 2px var(--sf-shade), 0 6px 14px -6px var(--sf-shade), 0 10px 18px -10px var(--sf-shade);
+    font: 400 13.5px/19px var(--sans) !important;
+    color: var(--t1);
+    transform: rotate(-1deg);
+    transition: transform 120ms ease-out;
+  }
+
+  /* The paper's tint: the theme's warn color at low opacity over the card. A skin's colors are
+     light-dark() pairs, which color-mix() drops in Tern's renderer, so the tint is a layer. */
+  [data-role='hermes.home.sticky']::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--warn);
+    opacity: 0.18;
+    pointer-events: none;
+  }
+
+  [data-role='hermes.home.sticky']:nth-child(even) {
+    transform: rotate(0.8deg);
+  }
+
+  [data-role='hermes.home.sticky']:hover {
+    transform: none;
+  }
+
+  [data-role='hermes.home.sticky'] > :first-child {
+    flex: 1 1 auto;
+  }
+
+  [data-role='hermes.home.sticky.foot'] .sf-text {
+    font-size: 11.5px !important;
+  }
+
+  [data-role='hermes.home.sticky.foot'] .sf-button {
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+  }
+
+  [data-role='hermes.home.sticky']:hover .sf-button,
+  [data-role='hermes.home.sticky']:focus-within .sf-button {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-role='hermes.home.sticky'] {
+      transition: none;
+    }
   }
 
   @media (max-width: 640px) {
