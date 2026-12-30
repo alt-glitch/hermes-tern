@@ -59,12 +59,15 @@ export async function setFast(host: FastHost, value: string): Promise<boolean> {
 
     if (sid === host.session.ref.live) {
       host.session.info = { ...host.session.info, fast: word !== 'normal', service_tier: TIERS[word] }
+      host.transcript.notice(describe(word))
     }
-
-    host.transcript.notice(describe(word))
 
     return true
   } catch (error) {
+    if (sid !== host.session.ref.live) {
+      return false
+    }
+
     const why = errorText(error)
 
     host.transcript.notice(

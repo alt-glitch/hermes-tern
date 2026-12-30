@@ -60,7 +60,7 @@ export interface AdoptHost {
   readonly notices: Pick<NoticeStrip, 'reset'>
   readonly processes: Pick<Processes, 'poke'>
   readonly prs: Pick<LinkedPrs, 'adopt'>
-  readonly queue: { readonly server: Pick<PromptQueue['server'], 'reset'> }
+  readonly queue: Pick<PromptQueue, 'giveBack'> & { readonly server: Pick<PromptQueue['server'], 'reset'> }
   readonly sheets: Pick<PromptSheets, 'dropAll'>
   readonly sidebar: Pick<Sidebar, 'adopt'>
   readonly title: Pick<SessionTitle, 'adopt'>
@@ -92,7 +92,12 @@ export function adoptSteps(host: AdoptHost): readonly Adoptable[] {
   return [
     // The ids first: every step after reads the adopted session.
     {
-      adopt: ({ ref }) => {
+      adopt: ({ previous, ref }) => {
+        if (ref.live !== previous.live) {
+          // The model pick they waited for goes with the old runtime session.
+          host.queue.giveBack()
+        }
+
         state.ref = ref
       }
     },

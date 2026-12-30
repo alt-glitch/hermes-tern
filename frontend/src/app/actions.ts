@@ -295,8 +295,10 @@ export class AppActions {
       awaitingStartup: this.#cx.attachments.awaitingStartup,
       busy: activity.busy !== null,
       compacting: activity.compacting !== undefined,
+      picking: this.#cx.state.pendingModel !== undefined,
       sid: this.#cx.state.ref.live,
-      switching: this.#cx.life.switching
+      switching: this.#cx.life.switching,
+      unsent: this.#cx.queue.unsent
     }
   }
 

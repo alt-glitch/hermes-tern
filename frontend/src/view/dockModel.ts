@@ -6,6 +6,7 @@ import type { Usage } from '@hermes/shared/gateway-events'
 import type { SessionInfo } from '@hermes/shared/gateway-types'
 
 import type { Agents } from '../agents/store.js'
+import type { PendingModel } from '../app/ports.js'
 import { type Hud, type Pill, pills, todos } from '../chrome/hud.js'
 import type { NoticeStrip } from '../chrome/notices.js'
 import type { Reconnect } from '../chrome/reconnect.js'
@@ -34,7 +35,7 @@ export const PLACEHOLDER = 'Ask Hermes — / commands · @ files'
 
 /** What the dock reads, each part a narrow view of the store that owns it. */
 export interface DockSources {
-  readonly session: { readonly ref: Pick<SessionIds, 'live'>; readonly info: SessionInfo | null; readonly usage: Usage | null }
+  readonly session: { readonly pendingModel?: PendingModel; readonly ref: Pick<SessionIds, 'live'>; readonly info: SessionInfo | null; readonly usage: Usage | null }
   readonly activity: Pick<Activity, 'busy' | 'compacting'>
   readonly composer: Composer
   readonly completion: Pick<Completion, 'ghost'>
@@ -117,7 +118,7 @@ export function dockActivity(a: DockSources['activity'], agents: readonly { read
 
 /** The dock at `now`, from what the stores hold. */
 export function dockModel(src: DockSources, now: number, cached?: FrameReads): DockContext {
-  const { info, usage } = src.session
+  const { info, pendingModel, usage } = src.session
   const modal = isModal(src.overlays)
   const used = usage?.context_used ?? 0
   const max = usage?.context_max ?? 0
@@ -150,7 +151,7 @@ export function dockModel(src: DockSources, now: number, cached?: FrameReads): D
       effort: info?.reasoning_effort ?? '',
       effortWire: info?.reasoning_effort_wire || undefined,
       fast: fastTier(info),
-      model: info?.model ?? '',
+      model: pendingModel ? `${pendingModel.name} · pending` : (info?.model ?? ''),
       reasons: capsOf(info)?.reasoning
     },
     status: {

@@ -31,6 +31,14 @@ export interface SessionView {
    * tier shows the change before the gateway's next session.info confirms it.
    */
   info: SessionInfo | null
+  /** A model picked whose request the gateway has not answered yet. */
+  pendingModel?: PendingModel
+}
+
+/** The model asked for, and the gateway's answer. */
+export interface PendingModel {
+  readonly name: string
+  readonly answer: Promise<unknown>
 }
 
 /** Everything the app lends; a consumer takes `Pick<ChatPorts, …>` of it. */
@@ -61,6 +69,8 @@ export interface ChatPorts extends OverlayHost {
   setTheme(mode: ThemeMode): void
   /** Sets the reasoning effort for this session, or as config.yaml's default for every new one. */
   setEffort(value: string, scope: 'global' | 'session'): Promise<void>
+  /** The model pick was answered: the prompts behind it go, or, when it was not `taken`, return to the composer. */
+  releasePrompts(taken: boolean): void
   /** Shows subagent `id` beside the chat, or in its timeline sheet. */
   openAgent(id: string): Promise<void>
   /** Opens the help sheet. */

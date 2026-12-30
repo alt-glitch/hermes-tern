@@ -83,12 +83,16 @@ export async function applyEffort(host: EffortSetter, value: string, scope: 'glo
       await rpc(host.gw, 'config.set', { key: 'reasoning', scope, session_id: sid, value })
     }
 
-    if (scope === 'global') {
+    if (scope === 'global' && sid === session.ref.live) {
       host.transcript.notice(`Reasoning effort ${value === 'none' ? 'off' : value} is now the default for new sessions.`)
     }
   } catch (error) {
+    if (sid !== session.ref.live) {
+      return
+    }
+
     // Back to what the session runs, unless something newer has replaced the guess since.
-    if (sid === session.ref.live && session.info && before && session.info.reasoning_effort === value) {
+    if (session.info && before && session.info.reasoning_effort === value) {
       session.info = withEffort(session.info, before.effort, before.wire)
     }
 

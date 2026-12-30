@@ -104,7 +104,7 @@ With more than two prompts queued, the next prompt stays visible. Click **more q
 
 | Command | Does |
 | --- | --- |
-| `/model`, `/effort` | Pick the model and the reasoning effort (also the chips on the composer) |
+| `/model`, `/effort` | Pick the model and the reasoning effort (also the chips on the composer). Messages you send during a switch wait for it, then go in order; if it fails, they return to the composer |
 | `/sessions` | Search and resume a session from this project, or from any folder. <kbd>→</kbd> browses the selected conversation; <kbd>Alt</kbd>+<kbd>C</kbd> copies its id |
 | `/ps` | Background processes and cron jobs |
 | `/agents` | Subagents |
