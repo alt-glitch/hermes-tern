@@ -2,7 +2,8 @@
 // greeting, what ran on its own while nobody watched (with Catch me up), what was worked on
 // yesterday, the conversations that need the user, want a last look or run now, the one to continue today, the notes, and the recent chats. A layout switch at the
 // top picks the whole daily note, only the one thing to do next, or only the greeting (the
-// composer under the card asks). A click on a row resumes that conversation in this pane.
+// composer under the card asks). A click on a row resumes that conversation in this pane. Notes
+// (a message's right-click Save as note, or the draft) stick to the home as paper notes.
 
 import type { JSX } from '@stencil-hq/tern'
 
@@ -197,15 +198,20 @@ function notesNode(cx: HomeCx): JSX.Element {
         />
       </row>
       {cx.notes.length ? (
-        cx.notes.map(n => (
-          <row align="start" gap="sm" key={`n-${n.id}`} role="hermes.home.note">
-            <text grow={1} key="t" lines={4} min={{ w: 0 }} spans={[{ t: n.text }]} wrap="word" />
-            <button icon="send" key="use" onClick={() => cx.on.useNote(n.id)} size="sm" title="Put this note in the composer" variant="quiet" />
-            <button icon="trash" key="drop" onClick={() => cx.on.dropNote(n.id)} size="sm" title="Delete note" variant="quiet" />
-          </row>
-        ))
+        <row align="start" gap="sm" key="board" role="hermes.home.stickies" wrap>
+          {cx.notes.map(n => (
+            <col gap="xs" key={`n-${n.id}`} role="hermes.home.sticky">
+              <text key="t" lines={6} spans={[{ t: n.text }]} wrap="word" />
+              <row align="center" gap="none" key="foot" role="hermes.home.sticky.foot">
+                <text grow={1} key="at" spans={[{ s: 'dim', t: n.at ? whenLabel(n.at, cx.now) : '' }]} wrap="none" />
+                <button icon="send" key="use" onClick={() => cx.on.useNote(n.id)} size="sm" title="Put this note in the composer" variant="quiet" />
+                <button icon="trash" key="drop" onClick={() => cx.on.dropNote(n.id)} size="sm" title="Delete note" variant="quiet" />
+              </row>
+            </col>
+          ))}
+        </row>
       ) : (
-        <text key="hint" role="hermes.home.hint" spans={[{ s: 'dim', t: 'Nothing jotted yet. ' }, { s: 'code', t: '/note' }, { s: 'dim', t: ' text keeps one, from any chat.' }]} wrap="word" />
+        <text key="hint" role="hermes.home.hint" spans={[{ s: 'dim', t: 'Nothing pinned yet. Right-click a message and choose Save as note, or save the draft you are typing.' }]} wrap="word" />
       )}
     </col>
   )

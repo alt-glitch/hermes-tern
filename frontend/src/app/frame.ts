@@ -37,6 +37,8 @@ export interface FrameCx extends DockSources {
   homeAt?(now: number): HomeCx
   /** The Copy buttons: the entry whose button reads Copied, and what a click does. */
   readonly copies: Pick<TranscriptContext, 'copied' | 'copy'>
+  /** A message's right-click Save as note. */
+  readonly note: (text: string) => void
 }
 
 interface MainCache {
@@ -199,6 +201,7 @@ function transcriptContext(cx: FrameCx, now: number): TranscriptContext {
   return {
     copied: cx.copies.copied,
     copy: cx.copies.copy,
+    note: cx.note,
     now,
     welcome: {
       ...cx.welcome,

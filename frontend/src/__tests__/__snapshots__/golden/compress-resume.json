@@ -487,15 +487,7 @@
              "spans": [
               {
                "s": "dim",
-               "t": "Nothing jotted yet. "
-              },
-              {
-               "s": "code",
-               "t": "/note"
-              },
-              {
-               "s": "dim",
-               "t": " text keeps one, from any chat."
+               "t": "Nothing pinned yet. Right-click a message and choose Save as note, or save the draft you are typing."
               }
              ],
              "wrap": "word",
@@ -998,15 +990,7 @@
              "spans": [
               {
                "s": "dim",
-               "t": "Nothing jotted yet. "
-              },
-              {
-               "s": "code",
-               "t": "/note"
-              },
-              {
-               "s": "dim",
-               "t": " text keeps one, from any chat."
+               "t": "Nothing pinned yet. Right-click a message and choose Save as note, or save the draft you are typing."
               }
              ],
              "wrap": "word",
@@ -1509,15 +1493,7 @@
              "spans": [
               {
                "s": "dim",
-               "t": "Nothing jotted yet. "
-              },
-              {
-               "s": "code",
-               "t": "/note"
-              },
-              {
-               "s": "dim",
-               "t": " text keeps one, from any chat."
+               "t": "Nothing pinned yet. Right-click a message and choose Save as note, or save the draft you are typing."
               }
              ],
              "wrap": "word",
@@ -2020,15 +1996,7 @@
              "spans": [
               {
                "s": "dim",
-               "t": "Nothing jotted yet. "
-              },
-              {
-               "s": "code",
-               "t": "/note"
-              },
-              {
-               "s": "dim",
-               "t": " text keeps one, from any chat."
+               "t": "Nothing pinned yet. Right-click a message and choose Save as note, or save the draft you are typing."
               }
              ],
              "wrap": "word",
@@ -2398,7 +2366,12 @@
       "p": {
        "role": "omp.user",
        "tone": "user",
-       "key": "u3"
+       "key": "u3",
+       "actions": {
+        "menu": [
+         "save-as-note"
+        ]
+       }
       },
       "c": [
        {
@@ -2843,7 +2816,12 @@
       "p": {
        "role": "omp.user",
        "tone": "user",
-       "key": "u3"
+       "key": "u3",
+       "actions": {
+        "menu": [
+         "save-as-note"
+        ]
+       }
       },
       "c": [
        {
@@ -3412,7 +3390,12 @@
       "p": {
        "role": "omp.user",
        "tone": "user",
-       "key": "u3"
+       "key": "u3",
+       "actions": {
+        "menu": [
+         "save-as-note"
+        ]
+       }
       },
       "c": [
        {
@@ -3834,7 +3817,12 @@
       "p": {
        "role": "omp.user",
        "tone": "user",
-       "key": "u3"
+       "key": "u3",
+       "actions": {
+        "menu": [
+         "save-as-note"
+        ]
+       }
       },
       "c": [
        {
@@ -3941,7 +3929,12 @@
       "k": "col",
       "p": {
        "role": "omp.assistant",
-       "key": "t4"
+       "key": "t4",
+       "actions": {
+        "menu": [
+         "save-as-note"
+        ]
+       }
       },
       "c": [
        {
@@ -4217,7 +4210,12 @@
       "p": {
        "role": "omp.user",
        "tone": "user",
-       "key": "u3"
+       "key": "u3",
+       "actions": {
+        "menu": [
+         "save-as-note"
+        ]
+       }
       },
       "c": [
        {
@@ -4324,7 +4322,12 @@
       "k": "col",
       "p": {
        "role": "omp.assistant",
-       "key": "t4"
+       "key": "t4",
+       "actions": {
+        "menu": [
+         "save-as-note"
+        ]
+       }
       },
       "c": [
        {
@@ -4613,7 +4616,12 @@
       "p": {
        "role": "omp.user",
        "tone": "user",
-       "key": "u8"
+       "key": "u8",
+       "actions": {
+        "menu": [
+         "save-as-note"
+        ]
+       }
       },
       "c": [
        {
@@ -4665,7 +4673,12 @@
       "k": "col",
       "p": {
        "role": "omp.assistant",
-       "key": "t9"
+       "key": "t9",
+       "actions": {
+        "menu": [
+         "save-as-note"
+        ]
+       }
       },
       "c": [
        {
@@ -4931,7 +4944,12 @@
       "p": {
        "role": "omp.user",
        "tone": "user",
-       "key": "u8"
+       "key": "u8",
+       "actions": {
+        "menu": [
+         "save-as-note"
+        ]
+       }
       },
       "c": [
        {
@@ -4983,7 +5001,12 @@
       "k": "col",
       "p": {
        "role": "omp.assistant",
-       "key": "t9"
+       "key": "t9",
+       "actions": {
+        "menu": [
+         "save-as-note"
+        ]
+       }
       },
       "c": [
        {

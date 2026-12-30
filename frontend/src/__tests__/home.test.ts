@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { View } from '@stencil-hq/tern'
+import { Node, View } from '@stencil-hq/tern'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { localCommand, type CommandHost } from '../commands/local.js'
+import { localCommand } from '../commands/local.js'
 import { entryId } from '../core/ids.js'
 import type { HomeCx } from '../home/cx.js'
 import { homeOf, readHome, updateHome } from '../home/file.js'
@@ -16,6 +16,7 @@ import { homeActions, homeView } from '../home/wire.js'
 import type { ListedSession } from '../hermes/sessionList.js'
 import type { Entry } from '../model.js'
 import { homeNodes } from '../view/home.js'
+import { entryNode, type TranscriptContext } from '../view/transcript.js'
 import { welcomeNode } from '../view/welcome.js'
 
 import { must, spanTexts, stub, tree } from './fakes.js'
@@ -393,21 +394,45 @@ describe('fresh sessions', () => {
   })
 })
 
-describe('/note', () => {
-  it('keeps the text, and tells a chat with a prompt where it went', () => {
-    const notice = vi.fn()
-    const addNote = vi.fn(() => true)
-    const host = (entries: object[]) => stub<CommandHost>({ addNote, transcript: { entries, notice } })
-    const note = must(localCommand('note'))
+describe('Save as note', () => {
+  it('is gone as /note, and is a right-click on a prompt and on a finished answer instead', () => {
+    expect(localCommand('note')).toBeUndefined()
 
-    void note.run(host([{ kind: 'welcome' }]), 'call the bank')
-    expect(addNote).toHaveBeenLastCalledWith('call the bank')
-    expect(notice).not.toHaveBeenCalled()
+    const note = vi.fn()
+    const cx: TranscriptContext = { copy: () => undefined, note, now: NOW, welcome: { version: '' } }
+    const prompt = stub<Entry>({ at: NOW, id: entryId('u1'), kind: 'user', text: 'call the bank' })
+    const answer = (status: 'done' | 'live'): Entry => ({
+      blocks: [{ id: entryId('b1'), kind: 'text', text: 'Ship it on Friday.' }],
+      end: status === 'done' ? { endedAt: NOW, status } : { status },
+      id: entryId(`t-${status}`),
+      kind: 'turn',
+      rev: 0,
+      startedAt: NOW - 1000
+    })
+    const menu = (e: Entry) => {
+      const n = entryNode(e, 'main.x', cx)
 
-    void note.run(host([{ kind: 'welcome' }, { kind: 'user' }]), 'later')
-    expect(notice).toHaveBeenLastCalledWith('Saved to your notes. They show on the home screen of a new chat.')
+      return n instanceof Node ? n.handlers?.onMenu?.['save-as-note'] : undefined
+    }
 
-    void note.run(host([]), '  ')
-    expect(notice).toHaveBeenLastCalledWith('Usage: /note <text>. Notes show on the home screen of a new chat.', 'warning')
+    void menu(prompt)?.({ act: 'save-as-note', ev: 'action', id: 'x', raw: {}, sf: 'hermes' })
+    expect(note).toHaveBeenLastCalledWith('call the bank')
+    void menu(answer('done'))?.({ act: 'save-as-note', ev: 'action', id: 'x', raw: {}, sf: 'hermes' })
+    expect(note).toHaveBeenLastCalledWith('Ship it on Friday.')
+    // A streaming answer has no menu yet: its text is not final.
+    expect(menu(answer('live'))).toBeUndefined()
+  })
+
+  it('pins each note to the home as a sticky, with its time, use and delete', () => {
+    const [, below] = homeNodes(cx({ notes: [{ at: NOW - HOUR, id: 'n1', text: 'call the bank' }] })).map(tree)
+    const board = JSON.stringify(below)
+
+    expect(board).toContain('hermes.home.sticky')
+    expect(board).toContain('call the bank')
+    expect(board).toContain('Put this note in the composer')
+    expect(board).toContain('Delete note')
+    expect(texts(must(homeNodes(cx({ notes: [] })).map(tree)[1]))).toContain(
+      'Nothing pinned yet. Right-click a message and choose Save as note, or save the draft you are typing.'
+    )
   })
 })

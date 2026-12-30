@@ -83,8 +83,6 @@ export interface ChatPorts extends OverlayHost {
   newSession(title?: string): Promise<void>
   /** Switches this pane to stored session `id`. */
   resume(id: StoredSessionId): Promise<void>
-  /** Keeps `text` as a note on the home screen; false when it is empty. */
-  addNote(text: string): boolean
   /** Ends the app with exit code `code`. */
   quit(code?: number): void
   /** Attaches the clipboard's image to the next prompt; `quiet`: no notice when it holds none. */

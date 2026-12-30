@@ -213,6 +213,7 @@ function frame(over: Partial<FrameCx> = {}) {
     aside: () => false,
     completion: { ghost: '', nodes: () => [], update: () => void log.push('completion.update') },
     copies: { copied: undefined, copy: () => undefined },
+    note: () => undefined,
     overlays: [],
     hud: {
       get focused() {

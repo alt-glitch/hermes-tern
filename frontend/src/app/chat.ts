@@ -124,6 +124,7 @@ export class App implements ChatPorts {
       actions: this.#act.dock,
       aside: () => this.#tern.caps.features.includes('aside'),
       copies: this.#act,
+      note: text => this.#note(text),
       surface: this.#surface,
       trayEnabled: () => this.#tern.caps.features.includes('tray')
     }
@@ -319,8 +320,11 @@ export class App implements ChatPorts {
     return this.stores.life.resume(id)
   }
 
-  addNote(text: string): boolean {
-    return this.stores.home.addNote(text)
+  /** A message's right-click Save as note: `text` becomes a sticky note on the home screen. */
+  #note(text: string) {
+    if (this.stores.home.addNote(text)) {
+      this.notice('Saved as a note. It sticks to the home screen of a new chat.')
+    }
   }
 
   setTheme(mode: ThemeMode) {
