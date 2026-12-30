@@ -40,6 +40,8 @@ export class HomeStore {
   state: 'error' | 'loading' | 'ready' = 'loading'
   /** Bumps on every change the home draws. */
   rev = 0
+  /** The conversation a click is resuming, until the resume lands or fails: a slow gateway can take a while. */
+  opening: string | undefined
   /** The sections shown whole rather than folded to three rows. */
   readonly expanded = new Set<BucketId>()
   readonly #ports: HomePorts
@@ -194,6 +196,12 @@ export class HomeStore {
       this.#saved = change(this.#saved)
     }
 
+    this.#bump()
+  }
+
+  /** Marks conversation `id` as being opened (undefined: none). */
+  setOpening(id: string | undefined) {
+    this.opening = id
     this.#bump()
   }
 

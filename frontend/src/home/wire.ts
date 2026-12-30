@@ -43,7 +43,15 @@ export function homeActions(w: HomeWiring): HomeActions {
       w.home.dropNote(id)
     },
     open: id => {
-      w.resume(storedSessionId(id)).catch((error: unknown) => w.notice(`Could not resume: ${errorText(error)}`, 'error'))
+      // One at a time: a second click while the first resume is in flight would race it.
+      if (w.home.opening !== undefined) {
+        return
+      }
+
+      w.home.setOpening(id)
+      w.resume(storedSessionId(id))
+        .catch((error: unknown) => w.notice(`Could not resume: ${errorText(error)}`, 'error'))
+        .finally(() => w.home.setOpening(undefined))
     },
     saveDraft: () => {
       if (w.home.addNote(w.composer.text)) {
@@ -78,6 +86,7 @@ export function homeView(w: HomeWiring, on: HomeActions): (now: number) => HomeC
       now,
       on,
       rev: w.home.rev * 2 + (draft ? 1 : 0),
+      opening: w.home.opening,
       state: w.home.state
     }
   }

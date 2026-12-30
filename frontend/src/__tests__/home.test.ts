@@ -273,6 +273,30 @@ describe('the home store and its controls', () => {
     home.dispose()
   })
 
+  it('shows a conversation as opening until its resume lands, and ignores clicks meanwhile', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'home-test-'))
+    const { changed, home } = store(dir)
+    let land: () => void = () => undefined
+    let fail: (e: Error) => void = () => undefined
+    const resume = vi.fn(() => new Promise<void>((resolve, reject) => ((land = resolve), (fail = reject))))
+    const w = { changed, composer: { set: vi.fn(), text: '' }, home, notice: vi.fn(), resume, submit: vi.fn() }
+    const on = homeActions(w)
+
+    on.open('stored-9')
+    expect(homeView(w, on)(NOW).opening).toBe('stored-9')
+    on.open('stored-8')
+    expect(resume).toHaveBeenCalledTimes(1)
+
+    land()
+    await vi.waitFor(() => expect(home.opening).toBeUndefined())
+
+    on.open('stored-8')
+    fail(new Error('session not found'))
+    await vi.waitFor(() => expect(home.opening).toBeUndefined())
+    expect(w.notice).toHaveBeenCalledWith('Could not resume: session not found', 'error')
+    home.dispose()
+  })
+
   it('lists what the gateway answers, and says so when it cannot read', async () => {
     dir = mkdtempSync(join(tmpdir(), 'home-test-'))
     const request = vi.fn(async (method: string, params: { scope?: string }) =>

@@ -32,6 +32,8 @@ export interface HomeCx {
   readonly state: 'error' | 'loading' | 'ready'
   /** The composer holds text a note could keep. */
   readonly draft: boolean
+  /** The conversation a click is resuming now. */
+  readonly opening?: string | undefined
   readonly now: number
   readonly on: HomeActions
 }
