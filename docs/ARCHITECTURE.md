@@ -61,4 +61,5 @@ flowchart LR
 | Plugin RPC `plugin.hermes-tern.*` | `backend/gateway/*` `ctx.register_rpc` | the frontend's gateway client | `viewer.set`, `viewer.clear`, `viewer.shown`, `pull_requests.linked`, `figures.check`, `charts.author`. |
 | Plugin events | `ctx.emit_to_session` | the frontend | `pull_requests.changed`, `figures.checked`, `charts.authored`. |
 | Pane files | the frontend | `backend/launch/panes.py` | `plugin-data/hermes-tern/panes/<TERN_PANE>.json`: the conversation a pane shows. |
-| PR list files | the frontend | Tern's `prs` plugin | `panes/<pane>.prs.json`, in the format of `prs/README.md` in alt-glitch/tern-plugins. |
+| Pull request links | the frontend | the Tern window | A node with an `href` and the click action `open` (`frontend/src/prs/open.ts`). A key sends `a11y click` for the same node through `tern ctl`. |
+| Pull request titles, states and stacks | GitHub, through `gh` | the frontend | `frontend/src/prs/github.ts`, when the list opens. The frontend runs on the chat's computer, so it needs no plugin RPC. |

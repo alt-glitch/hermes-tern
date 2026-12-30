@@ -170,6 +170,8 @@ export interface StatusLine {
 export interface PrsPill {
   text: string
   tone: Tone
+  /** The only PR's page: the pill is a link to it. */
+  url?: string
 }
 
 /** The shells pill: how many run, else how the recently exited ones ended. */
@@ -416,9 +418,10 @@ function prsPillNode(p: PrsPill, onOpen: () => void, focused: boolean): JSX.Elem
   return pill({
     children: [<icon key="icon" name="merge" {...optional('tone', p.tone === 'muted' ? undefined : p.tone)} />, <text key="text" text={p.text} wrap="none" />],
     focused,
+    href: p.url,
     key: 'prs',
     onClick: onOpen,
-    title: 'Pull requests  ⌥P'
+    title: p.url ? `Open ${p.text}  ⌥P · /prs lists` : 'Pull requests  ⌥P'
   })
 }
 

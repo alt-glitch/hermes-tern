@@ -1,7 +1,7 @@
 // The session sidebar (⌥S, `/sidebar`): Tern's aside, a `prefs` sheet docked at the pane's right
 // edge that narrows the chat beside it. It shows where the session works: the branch and how far it
 // is from its upstream, the session's pull requests, and the changed files. It takes no keys; the
-// composer keeps them. A PR opens beside the chat in Tern's `prs` plugin; a file opens the Changes sheet on its diff.
+// composer keeps them. A PR opens in Tern's own viewer, its review guide and a file's diff in their sheets.
 
 import type { JSX, PrefsRow } from '@stencil-hq/tern'
 
@@ -11,17 +11,18 @@ import { launchEnv } from '../config/env.js'
 import { optional } from '../core/assert.js'
 import type { Ticket } from '../core/epoch.js'
 import { Flash } from '../core/flash.js'
-import { type LiveSessionId, prKey } from '../core/ids.js'
+import type { LiveSessionId } from '../core/ids.js'
 import { Poller } from '../core/poller.js'
 import { type GitState, gitState } from '../git/status.js'
 import { type ChangesHost, openChanges } from '../overlays/changes.js'
+import { linkRows, openGuide, type PullsHost } from '../overlays/pulls.js'
 
 /** What the session sidebar reaches of the app. */
-export type SidebarHost = Pick<ChatPorts, 'changed' | 'openPrs' | 'prs' | 'session'> & ChangesHost
+export type SidebarHost = Pick<ChatPorts, 'session'> & ChangesHost & PullsHost
 
 const POLL_MS = 5000
 /** The sheet's actions: its close, and each row button's `act`. */
-const ACTS = ['close', 'page', 'copy-branch', 'open-pr', 'diff', 'all-files'] as const
+const ACTS = ['close', 'page', 'copy-branch', 'diff', 'all-files'] as const
 /** The sidebar lists this many changed files; the Changes sheet has them all. */
 const MAX_FILES = 40
 
@@ -106,7 +107,8 @@ export class Sidebar {
 
     const host = this.#host
     const git = this.#state
-    const prs = host.prs.entries().toReversed()
+    const prs = linkRows(host.prs, ref => openGuide(host, ref))
+    const count = host.prs.entries().length
     const files = git?.files ?? []
     const added = files.reduce((n, f) => n + f.additions, 0)
     const removed = files.reduce((n, f) => n + f.deletions, 0)
@@ -127,13 +129,8 @@ export class Sidebar {
         ]
       : [{ disabled: this.#cwd ? 'This folder is not in a git repository.' : 'The session has no folder yet.', id: 'branch', label: 'No git' }]
 
-    const prRows: PrefsRow[] = prs.length
-      ? prs.map(ref => ({
-          control: { act: 'open-pr', k: 'action', label: 'Open' },
-          id: `pr:${prKey(ref)}`,
-          label: `#${ref.number} ${ref.repository}`
-        }))
-      : [{ disabled: 'Hermes links each PR it opens.', id: 'no-prs', label: 'None yet' }]
+    // A row's control reports to the pane; the PRs are links, so they sit under the section as nodes of their own.
+    const prRows: PrefsRow[] = count ? [] : [{ disabled: 'Hermes links each PR it opens.', id: 'no-prs', label: 'None yet' }]
 
     const fileRows: PrefsRow[] = files.length
       ? files.slice(0, MAX_FILES).map(f => ({
@@ -155,7 +152,7 @@ export class Sidebar {
         pages={[{ icon: 'branch', id: 'session', label: 'Session' }]}
         sections={[
           { id: 'branch', rows: branchRows, title: 'Branch' },
-          { id: 'prs', rows: prRows, title: `Pull requests${prs.length ? ` · ${prs.length}` : ''}` },
+          { id: 'prs', rows: prRows, title: `Pull requests${count ? ` · ${count}` : ''}` },
           ...(fileRows.length
             ? [
                 {
@@ -172,7 +169,13 @@ export class Sidebar {
             : [])
         ]}
         title="Session"
-      />
+      >
+        {count ? (
+          <list key="pulls" role="hermes.pulls.list" {...{ slot: 'section:prs' }}>
+            {prs.map(r => r.node)}
+          </list>
+        ) : null}
+      </prefs>
     )
   }
 
@@ -195,9 +198,6 @@ export class Sidebar {
         }
 
         return
-
-      case 'open-pr':
-        return this.#host.openPrs(this.#host.prs.entries().find(ref => `pr:${prKey(ref)}` === row))
 
       case 'diff':
         return openChanges(this.#host, row.replace(/^file:/, ''))

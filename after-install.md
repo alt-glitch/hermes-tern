@@ -6,10 +6,4 @@ Open a Tern pane and run:
 hermes tern
 ```
 
-**Pull requests (optional).** The PRs the agent links open beside the chat in Tern's PR plugin, which reads GitHub with the GitHub CLI (`gh`). Install it once per machine:
-
-```sh
-tern plugin install github.com/alt-glitch/tern-plugins/prs
-```
-
-The chat works without it; the PR pill then opens PRs on GitHub.
+**Pull requests.** The PRs the agent links open beside the chat in Tern's own GitHub viewer, which reads GitHub with the GitHub CLI (`gh`). Run `gh auth login` once on the computer that runs the Tern window.
