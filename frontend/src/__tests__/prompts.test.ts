@@ -1,16 +1,27 @@
 import type { ServerRequest } from '../wire/requests.js'
-import type { NodeJson } from '@stencil-hq/tern'
-import { describe, expect, it, vi } from 'vitest'
+import type { Key, NodeJson } from '@stencil-hq/tern'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { sharedPromptRequest } from '../hermes/sharedPrompts.js'
-import type { Overlay, OverlayHost } from '../overlays/overlay.js'
+import { type Overlay, type OverlayHost, OverlayStack } from '../overlays/overlay.js'
 import { promptOverlay, promptTimeoutNotice } from '../overlays/prompts.js'
+import { TYPING_PAUSE_MS } from '../prompts/approval.js'
 import { parsePrompt, type PromptRequest } from '../prompts/parse.js'
 import { promptKey, PromptSheets } from '../prompts/sheets.js'
 
 import { key, must, spanTexts, stub, tree } from './fakes.js'
 
 const ctrlC = key('c', { ctrl: true })
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+/** The user stops typing long enough for a key to be an answer. */
+const pause = (ms = TYPING_PAUSE_MS) => vi.setSystemTime(Date.now() + ms)
 
 /** `req` read as the sheets read it. */
 function parsed(req: ServerRequest): PromptRequest {
@@ -23,7 +34,8 @@ function parsed(req: ServerRequest): PromptRequest {
   return prompt
 }
 
-function open(method: string, params: Record<string, unknown>) {
+/** The sheet for a request, `pausedMs` after it opened. */
+function open(method: string, params: Record<string, unknown>, pausedMs = TYPING_PAUSE_MS) {
   const answers: Record<string, unknown>[] = []
   const closed: Overlay[] = []
   const host: OverlayHost = { changed: () => undefined, close: o => closed.push(o), open: () => undefined }
@@ -41,6 +53,8 @@ function open(method: string, params: Record<string, unknown>) {
   if (!overlay) {
     throw new Error(`no sheet for ${method}`)
   }
+
+  pause(pausedMs)
 
   return { answers, closed, overlay }
 }
@@ -125,6 +139,61 @@ describe('the approval sheet', () => {
     overlay.onKey(key('down'))
     overlay.onKey(key('enter'))
     expect(answers).toEqual([{ choice: 'session' }])
+  })
+
+  it('takes no answer from a message being typed as it opens, and Esc still denies at once', () => {
+    const { answers, overlay } = open('approval', { command: 'rm -rf build' }, 0)
+
+    for (const ch of 'yes, clarify and run it') {
+      overlay.onKey(key(ch === ' ' ? 'space' : ch, { text: ch }))
+      pause(120)
+    }
+
+    overlay.onKey(key('enter'))
+    expect(answers).toEqual([])
+
+    pause()
+    overlay.onKey(key('s'))
+    expect(answers).toEqual([{ choice: 'session' }])
+
+    const denied = open('approval', { command: 'rm -rf build' }, 0)
+    denied.overlay.onKey(key('escape'))
+    expect(denied.answers).toEqual([{ choice: 'deny' }])
+  })
+
+  it('takes no answer from a message picked up again, pasted, or recalled with an arrow', () => {
+    const typed = (pausedMs: number, ...keys: Key[]) => {
+      const { answers, overlay } = open('approval', { command: 'rm -rf build' }, pausedMs)
+
+      for (const k of keys) {
+        overlay.onKey(k)
+        pause(120)
+      }
+
+      return answers
+    }
+
+    expect(typed(600, ...[...'please'].map(ch => key(ch, { text: ch })))).toEqual([])
+    expect(typed(600, key('paste', { text: 'a note' }), key('enter'))).toEqual([])
+    expect(typed(600, key('a', { ctrl: true }))).toEqual([])
+    // The arrow neither moves the scope nor leaves Enter free to answer.
+    expect(typed(400, key('up'), key('enter'))).toEqual([])
+    expect(typed(400, key('up'), key('enter'), key('enter'), key('enter'), key('enter'), key('enter'))).toEqual([{ choice: 'once' }])
+  })
+
+  it('waits for a pause again when the sheet above it closes', () => {
+    const { answers, overlay } = open('approval', { command: 'rm -rf build' })
+    const stack = new OverlayStack({ changed: () => undefined, closed: () => undefined, opened: () => undefined })
+    const above: Overlay = { key: 'above', node: () => overlay.node(''), onKey: () => true }
+    stack.open(overlay)
+    stack.open(above)
+    pause(2000)
+    stack.close(above)
+    overlay.onKey(key('a'))
+    expect(answers).toEqual([])
+    pause()
+    overlay.onKey(key('y'))
+    expect(answers).toEqual([{ choice: 'once' }])
   })
 
   it.each([
@@ -233,6 +302,7 @@ function shared(type: 'approval.request' | 'clarify.request', payload: Record<st
   const closed: Overlay[] = []
   const host: OverlayHost = { changed: () => undefined, close: o => closed.push(o), open: () => undefined }
   const overlay = must(promptOverlay(host, parsed(req)))
+  pause()
 
   return { closed, notices, overlay, replies, req, request }
 }

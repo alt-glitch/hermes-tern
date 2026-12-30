@@ -30,6 +30,8 @@ export interface Overlay {
    * while open (a tick, a watch). Called once, after it is off the stack.
    */
   onClose?(): void
+  /** The overlay above this one left: this one is on top again, and takes the keys. */
+  onReveal?(): void
 }
 
 /** What overlays reach of the app. */
@@ -78,9 +80,15 @@ export class OverlayStack implements Pick<OverlayHost, 'close' | 'open'> {
     const at = this.items.indexOf(overlay)
 
     if (at >= 0) {
+      const top = at === this.items.length - 1
       this.items.splice(at, 1)
       this.#host.closed(overlay)
       overlay.onClose?.()
+
+      if (top) {
+        this.items.at(-1)?.onReveal?.()
+      }
+
       this.#host.changed()
     }
   }
