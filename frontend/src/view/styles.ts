@@ -958,4 +958,173 @@ export const STYLES = css`
       margin-left: 0;
     }
   }
+
+  /* The home briefing in the welcome card (view/home.tsx). Tern seats the composer over the
+     card's slot, its last child: the body's box goes (display: contents) so its parts become the
+     card's own items, and the slot is ordered between the part above (the greeting) and the part
+     below (the sections, today, notes, recent chats). */
+  .sf-card[data-role='omp.welcome']:has([data-role='hermes.home.above']) {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center;
+  }
+
+  .sf-card[data-role='omp.welcome']:has([data-role='hermes.home.above']) > .sf-card-body {
+    display: contents !important;
+  }
+
+  .sf-card[data-role='omp.welcome']:has([data-role='hermes.home.above']) > .sf-slot {
+    order: 2;
+  }
+
+  [data-role='omp.welcome'] [data-role='omp.welcome.lockup'] {
+    order: 0;
+  }
+
+  [data-role='hermes.home.above'],
+  [data-role='hermes.home.below'] {
+    font-family: var(--sans) !important;
+    width: calc(100% - 24px);
+    max-width: var(--rd-composer, 100%);
+    box-sizing: border-box;
+    padding: 0 6px;
+  }
+
+  [data-role='hermes.home.above'] {
+    order: 1;
+    margin-top: 14px !important;
+  }
+
+  [data-role='hermes.home.below'] {
+    order: 3;
+    padding-bottom: 12px;
+    /* The pane less the greeting, the composer's slot and the pane's padding: taller, the card
+       would pass the pane and Tern would pin its end, cutting the greeting off. The rest scrolls. */
+    max-height: calc(var(--tv-h, 100vh) - 2 * var(--tv-py, 0px) - var(--tv-dock-h, 180px) - 220px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    -webkit-mask: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+    mask: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  }
+
+  [data-role='hermes.home.top'] {
+    min-height: 28px;
+  }
+
+  [data-role='hermes.home.date'] {
+    font: 500 12.5px/18px var(--sans) !important;
+    letter-spacing: 0.02em;
+  }
+
+  [data-role='hermes.home.hello'] .sf-text {
+    font: 600 26px/32px var(--sans) !important;
+    letter-spacing: -0.01em;
+    color: var(--t1) !important;
+  }
+
+  [data-role='hermes.home.summary'] {
+    font: 400 14px/21px var(--sans) !important;
+    cursor: pointer;
+  }
+
+  [data-role='hermes.home.heading'] {
+    font: 600 13px/20px var(--sans) !important;
+    color: var(--t2) !important;
+  }
+
+  [data-role='hermes.home.pill'] {
+    align-self: flex-start;
+    padding: 2px 10px 2px 8px;
+    border-radius: 999px;
+    font: 600 12.5px/20px var(--sans) !important;
+    background: var(--fill-2);
+    color: var(--t2);
+  }
+
+  [data-role='hermes.home.pill'][data-tone='warning'] {
+    background: var(--warn-tint, var(--fill-2));
+    color: var(--warn-ink, var(--t1));
+  }
+
+  [data-role='hermes.home.pill'][data-tone='accent'] {
+    background: var(--accent-tint, var(--fill-2));
+    color: var(--accent-ink, var(--t1));
+  }
+
+  [data-role='hermes.home.pill'][data-tone='info'] {
+    background: var(--live-tint, var(--fill-2));
+    color: var(--live-ink, var(--t1));
+  }
+
+  [data-role='hermes.home.rows'] .sf-item {
+    min-height: 32px;
+    padding: 0 8px !important;
+    border-radius: var(--r-ctl, 8px);
+    font: 400 14px/32px var(--sans) !important;
+    cursor: pointer;
+  }
+
+  [data-role='hermes.home.rows'] .sf-item:hover {
+    background: var(--fill-2) !important;
+  }
+
+  [data-role='hermes.home.rows'] .sf-item .sf-item-value {
+    font-size: 12px !important;
+  }
+
+  [data-role='hermes.home.more'] {
+    font-size: 12.5px !important;
+    padding-left: 8px;
+  }
+
+  /* Under the one row, in line with its title past the row's icon. */
+  [data-role='hermes.home.why'] {
+    font-size: 12.5px !important;
+    padding-left: 34px;
+  }
+
+  [data-role='hermes.home.hint'] {
+    font-size: 12.5px !important;
+  }
+
+  [data-role='hermes.home.more'] {
+    cursor: pointer;
+  }
+
+  [data-role='hermes.home.empty'] {
+    padding: 6px 8px;
+    font-size: 13.5px !important;
+    color: var(--t3);
+  }
+
+  [data-role='hermes.home.today'],
+  [data-role='hermes.home.notes'] {
+    padding: 10px 12px !important;
+    border-radius: 12px;
+    background: var(--bg-4);
+    box-shadow: inset 0 0 0 1px var(--l1);
+  }
+
+  [data-role='hermes.home.note'] {
+    padding: 6px 0;
+    border-top: 1px solid var(--l1);
+    font: 400 13.5px/20px var(--sans) !important;
+  }
+
+  @media (max-width: 640px) {
+    [data-role='hermes.home.top'] {
+      flex-wrap: wrap;
+    }
+
+    [data-role='hermes.home.hello'] .sf-text {
+      font-size: 22px !important;
+      line-height: 28px !important;
+    }
+
+    [data-role='hermes.home.rows'] .sf-item {
+      min-height: 40px;
+      line-height: 40px !important;
+    }
+  }
 `

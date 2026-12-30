@@ -17,12 +17,16 @@ import { dispatched } from '../commands/slash.js'
 import type { LaunchEnv } from '../config/env.js'
 import { ConnectWatcher } from '../connections/watcher.js'
 import { Disposables } from '../core/disposables.js'
+import type { StoredSessionId } from '../core/ids.js'
 import { Attachments } from '../draft/attachments.js'
 import { Composer } from '../draft/composer.js'
 import type { Presses } from '../draft/keys.js'
 import type { Warned } from '../gateway/handlers/chrome.js'
+import { isFresh } from '../home/model.js'
+import { HomeStore } from '../home/store.js'
+import { homeActions, homeView } from '../home/wire.js'
 import { Media } from '../media.js'
-import type { BackgroundProcess, Subagent } from '../model.js'
+import type { BackgroundProcess, NoticeEntry, Subagent } from '../model.js'
 import { Completion } from '../overlays/completion.js'
 import { OverlayStack } from '../overlays/overlay.js'
 import { Cron } from '../processes/cron.js'
@@ -84,6 +88,13 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
   /** Tells the plugin which session this pane shows (hermes/viewer.ts). */
   const viewer = new Viewer(gw)
   const transcript = new Transcript()
+  /** The home briefing in the opening card (home/): the sessions it lists, its notes, layout and seen times. */
+  const home = new HomeStore({
+    changed,
+    current: () => [session.ref.live ?? '', session.ref.stored ?? ''],
+    gw,
+    visible: () => isFresh(transcript.entries)
+  })
   /** The working line's busy state and the compaction phase: their one owner. */
   const activity = new Activity()
   /** What the subagent, process and automation stores read of the app: the shown runtime id on each use. */
@@ -259,6 +270,7 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
         warned.status = undefined
         tray.clear()
       },
+      home,
       imageLanded: call => act().imageLanded(call),
       markPane: id => {
         markPane(launch, id)
@@ -284,10 +296,13 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
     })
   })
   const welcome: WelcomeContext = { version: version && version !== 'unknown' ? `v${version}` : '' }
+  const homeWiring = { changed, composer, home, notice: (text: string, tone?: NoticeEntry['tone']) => chat.notice(text, tone), resume: (id: StoredSessionId) => chat.resume(id) }
+  /** The home as each frame draws it (app/frame.ts), with its controls bound once. */
+  const homeAt = homeView(homeWiring, homeActions(homeWiring))
   /** The run status Tern shows on the pane and notifies about (OSC 7501), read after every frame. */
   const programStatus = new ProgramStatus()
 
-  return { ...shared, attachments, completion, cron, life, programStatus, router, stack, theme, tray, viewer, warned, welcome }
+  return { ...shared, attachments, completion, cron, home, homeAt, life, programStatus, router, stack, theme, tray, viewer, warned, welcome }
 }
 
 /** Stops what the stores run on their own: every timer, the polls and the sidebar's reads. */
@@ -301,4 +316,5 @@ export function disposeStores(s: ChatStores) {
   s.processes.dispose()
   s.sidebar.dispose()
   s.cron.dispose()
+  s.home.dispose()
 }

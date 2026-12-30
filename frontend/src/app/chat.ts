@@ -77,6 +77,8 @@ export class App implements ChatPorts {
   #surface!: SurfaceHost
   /** What each frame draws from (app/frame.ts); set once run() opened the surface. */
   #view: FrameCx | undefined
+  /** The last turn end the home was told this pane showed. */
+  #seenEnd: object | undefined
 
   /** `launch` and `settings` are what entry.ts read once at startup; unset, each reads its default. */
   constructor(tern: Session, gw: GatewayClient, version: string, { launch = readLaunchEnv(), settings = fileSettings() }: { launch?: LaunchEnv; settings?: SettingsSource } = {}) {
@@ -170,6 +172,7 @@ export class App implements ChatPorts {
     }).then(() => this.#end())
 
     const code = await this.#done.promise
+    s.home.see([this.session.ref.live ?? '', this.session.ref.stored ?? ''])
     // Bounded, as Ink's deferExitForClose: a dead socket must not hold the terminal. The plugin hears
     // that this pane stops showing the session (bounded too; a dead pane counts for nothing anyway).
     await Promise.all([
@@ -207,6 +210,12 @@ export class App implements ChatPorts {
   #reportStatus() {
     const s = this.stores
     const last = this.transcript.entries.findLast(e => e.kind === 'turn')
+
+    // A reply this pane showed is seen: the home's last-look section lists only what finished unwatched.
+    if (last?.end && last.end !== this.#seenEnd) {
+      this.#seenEnd = last.end
+      s.home.see([this.session.ref.live ?? '', this.session.ref.stored ?? ''])
+    }
 
     s.programStatus.sync({
       lastTurn: last?.end,

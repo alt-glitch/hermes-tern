@@ -8,6 +8,8 @@ import type { JSX } from '@stencil-hq/tern'
 import type { Hud } from '../chrome/hud.js'
 import type { Sidebar } from '../chrome/sidebar.js'
 import type { Entry } from '../model.js'
+import type { HomeCx } from '../home/cx.js'
+import { isFresh } from '../home/model.js'
 import type { Completion } from '../overlays/completion.js'
 import type { Overlay } from '../overlays/overlay.js'
 import { COMPOSER_ID, INPUT_ID, type SurfaceHost } from '../surface/host.js'
@@ -31,6 +33,8 @@ export interface FrameCx extends DockSources {
   readonly actions: DockActions
   /** The welcome card's logo, version and tip; the backend's version stands in for a missing one. */
   readonly welcome: WelcomeContext
+  /** The home briefing at `now`, drawn in the welcome card while the session has no prompt yet. */
+  homeAt?(now: number): HomeCx
   /** The Copy buttons: the entry whose button reads Copied, and what a click does. */
   readonly copies: Pick<TranscriptContext, 'copied' | 'copy'>
 }
@@ -43,6 +47,7 @@ interface MainCache {
   copied: string | undefined
   welcomeLogo: string | undefined
   welcomeVersion: string
+  welcomeHome: HomeCx | undefined
   revs: number[]
   children: readonly JSX.Element[]
 }
@@ -63,6 +68,11 @@ function isSettledEntry(e: Entry, copied: string | undefined): boolean {
   return e.kind === 'user' || (e.kind === 'turn' && e.end !== undefined)
 }
 
+/** Whether two frames' homes draw the same: both absent, or the same revision in the same minute. */
+function sameHome(a: HomeCx | undefined, b: HomeCx | undefined): boolean {
+  return a === b || (a !== undefined && b !== undefined && a.rev === b.rev && Math.floor(a.now / 60_000) === Math.floor(b.now / 60_000))
+}
+
 /** Builds (or reuses) the `main` region children array so unchanged transcripts skip reconciliation in O(1). */
 function mainRegion(cx: FrameCx, entries: readonly Entry[], ctx: TranscriptContext): readonly JSX.Element[] {
   const prev = mainMemo.get(cx)
@@ -77,7 +87,8 @@ function mainRegion(cx: FrameCx, entries: readonly Entry[], ctx: TranscriptConte
     prev.lastRev === lastRev &&
     prev.copied === ctx.copied &&
     prev.welcomeLogo === ctx.welcome.logo &&
-    prev.welcomeVersion === ctx.welcome.version
+    prev.welcomeVersion === ctx.welcome.version &&
+    sameHome(prev.welcomeHome, ctx.welcome.home)
   ) {
     // Check in-place mutations on earlier turns/compactions with a pure integer compare (zero allocations).
     let unchanged = true
@@ -114,6 +125,7 @@ function mainRegion(cx: FrameCx, entries: readonly Entry[], ctx: TranscriptConte
     lastRev,
     len: entries.length,
     revs,
+    welcomeHome: ctx.welcome.home,
     welcomeLogo: ctx.welcome.logo,
     welcomeVersion: ctx.welcome.version
   })
@@ -188,7 +200,11 @@ function transcriptContext(cx: FrameCx, now: number): TranscriptContext {
     copied: cx.copies.copied,
     copy: cx.copies.copy,
     now,
-    welcome: { ...cx.welcome, version: cx.welcome.version || backend }
+    welcome: {
+      ...cx.welcome,
+      home: cx.homeAt && isFresh(cx.transcript.entries) ? cx.homeAt(now) : undefined,
+      version: cx.welcome.version || backend
+    }
   }
 }
 
