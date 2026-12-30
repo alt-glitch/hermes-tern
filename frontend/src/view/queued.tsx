@@ -5,7 +5,7 @@
 import type { JSX } from '@stencil-hq/tern'
 
 import { assertNever } from '../core/assert.js'
-import type { QueuedRow } from '../turn/queue.js'
+import { IMAGES_WAIT, type QueuedRow } from '../turn/queue.js'
 
 /**
  * What a queued row's buttons do, by its index: Edit pulls it into the composer; Steer (absent when
@@ -115,7 +115,9 @@ function queuedTitle(q: QueuedRow): string {
     case 'mine':
       return q.why === undefined
         ? 'Queued: sent as the next prompt when this turn ends; Steer sends it into this turn now'
-        : 'Queued: a steer carries text only, so a prompt with images waits for this turn to end (Esc Esc stops the turn)'
+        : q.why === IMAGES_WAIT
+          ? 'Queued: a steer carries text only, so a prompt with images waits for this turn to end (Esc Esc stops the turn)'
+          : `Queued: ${q.why}`
 
     case 'sending':
       return 'Queuing…'

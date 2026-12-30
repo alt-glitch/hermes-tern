@@ -86,8 +86,9 @@ export class SessionLifecycle {
     const since = this.#switches.since()
 
     return {
-      ...session,
-      isCurrent: () => session.isCurrent() && !(this.#switches.pending && !since.isCurrent())
+      isCurrent: () => session.isCurrent() && !(this.#switches.pending && !since.isCurrent()),
+      signal: session.signal,
+      sid: session.sid
     }
   }
 
@@ -136,8 +137,6 @@ export class SessionLifecycle {
     state.ref = { live: null, stored: state.ref.stored }
     this.#heldRequests = []
     this.#heldEvents = []
-    // What waited for the session's model pick leaves the queue with it.
-    this.#host.drain()
   }
 
   /**

@@ -1,4 +1,4 @@
-// The router's gates and the working line's busy state: canSend, canDrain and canSwitch over
+// The router's gates and the working line's busy state: canSend, canGo and canSwitch over
 // every combination of the state they read, the labels' last-write-wins order, and a send's
 // {!cmd} expansion counting as a turn everywhere busy is read.
 import { mkdtempSync } from 'node:fs'
@@ -9,7 +9,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { liveSessionId } from '../core/ids.js'
 import { Activity } from '../turn/activity.js'
-import { canDrain, canSend, canSwitch, type GateState } from '../turn/router.js'
+import type { Prompt } from '../turn/prompt.js'
+import { canGo, canSend, canSwitch, type GateState } from '../turn/router.js'
 
 import { FakeGateway, fakeTern, given, key, type Reply, settle } from './fakes.js'
 
@@ -22,7 +23,7 @@ const { App } = await import('../app/chat.js')
 const S1 = liveSessionId('s1')
 
 /** The flags a gate state is made of; `sid` stands for a session (s1) against none. */
-const FLAGS = ['sid', 'switching', 'busy', 'compacting', 'awaitingStartup'] as const
+const FLAGS = ['sid', 'switching', 'busy', 'compacting', 'awaitingStartup', 'picking', 'unsent'] as const
 
 type Flag = (typeof FLAGS)[number]
 
@@ -32,24 +33,30 @@ function state(on: ReadonlySet<Flag>): GateState {
     awaitingStartup: on.has('awaitingStartup'),
     busy: on.has('busy'),
     compacting: on.has('compacting'),
+    picking: on.has('picking'),
     sid: on.has('sid') ? S1 : null,
-    switching: on.has('switching')
+    switching: on.has('switching'),
+    unsent: on.has('unsent')
   }
 }
 
-/** Every combination of the flags: 32 states, each with the set of flags it has on. */
+/** Every combination of the flags, each with the set of flags it has on. */
 const COMBINATIONS: ReadonlySet<Flag>[] = Array.from({ length: 2 ** FLAGS.length }, (_, n) => new Set(FLAGS.filter((_, i) => n & (2 ** i))))
+
+const prompt: Prompt = { images: [], kind: 'app', text: 'held' }
+const withImage: Prompt = { ...prompt, images: [{ mime: 'image/png', name: 'shot.png', path: '/uploads/1.png' }] }
 
 const name = (on: ReadonlySet<Flag>) => [...on].join('+') || 'nothing'
 
 /** Each gate, its answer as a comparable value, and the flags it reads (the others never change it). */
 const GATES: { name: string; answer: (s: GateState) => unknown; reads: readonly Flag[] }[] = [
   { answer: s => canSend(s).kind, name: 'canSend', reads: ['sid', 'switching', 'busy', 'compacting'] },
-  { answer: canDrain, name: 'canDrain', reads: ['sid', 'switching', 'busy', 'compacting', 'awaitingStartup'] },
-  { answer: s => canSwitch(s).kind, name: 'canSwitch', reads: ['busy', 'compacting'] }
+  { answer: s => canGo(s, { prompt }), name: 'canGo, for the next session', reads: ['sid', 'switching', 'busy', 'compacting', 'awaitingStartup', 'picking'] },
+  { answer: s => canGo(s, { mode: 'steer', prompt }), name: 'canGo, a steer', reads: ['sid', 'switching', 'busy', 'picking'] },
+  { answer: s => canSwitch(s).kind, name: 'canSwitch', reads: ['sid', 'busy', 'compacting', 'unsent'] }
 ]
 
-describe('the gates, for every combination of session, switch, turn, compaction and startup image', () => {
+describe('the gates, for every combination of session, switch, turn, compaction, startup image, model pick and unsent prompts', () => {
   it('canSend: no session or a switch holds; then a turn takes the busy path, a compaction queues behind, else send', () => {
     for (const on of COMBINATIONS) {
       const want = !on.has('sid') || on.has('switching') ? { kind: 'hold' } : { kind: on.has('busy') ? 'busy' : on.has('compacting') ? 'behind' : 'send', sid: S1 }
@@ -57,20 +64,27 @@ describe('the gates, for every combination of session, switch, turn, compaction 
     }
   })
 
-  it('canDrain: only an adopted, idle session with no startup image waiting drains', () => {
+  it('canGo: a prompt for the next session needs it adopted and idle; one for this session waits only for a model pick, and a steer not even for that', () => {
     for (const on of COMBINATIONS) {
-      const drains = on.has('sid') && !on.has('switching') && !on.has('busy') && !on.has('compacting') && !on.has('awaitingStartup')
-      expect(canDrain(state(on)), name(on)).toBe(drains)
+      const adopted = on.has('sid') && !on.has('switching')
+      const idle = adopted && !on.has('busy') && !on.has('compacting') && !on.has('awaitingStartup')
+      expect(canGo(state(on), { prompt }), name(on)).toBe(idle && !on.has('picking'))
+      expect(canGo(state(on), { mode: 'queue', prompt }), name(on)).toBe(adopted && !on.has('picking'))
+      expect(canGo(state(on), { mode: 'steer', prompt }), name(on)).toBe(adopted && (!on.has('picking') || on.has('busy')))
+      // Images cannot join a turn: such a prompt is the next turn's.
+      expect(canGo(state(on), { mode: 'steer', prompt: withImage }), name(on)).toBe(adopted && !on.has('picking'))
     }
   })
 
-  it('canSwitch: a turn or a compaction makes the switch wait, each with its own notice', () => {
+  it('canSwitch: a turn, a compaction or unsent prompts make the switch wait, each with its own notice', () => {
     for (const on of COMBINATIONS) {
       const want = on.has('busy')
         ? { kind: 'wait', notice: 'Wait for the current turn to finish (or press Esc twice) before switching sessions.' }
         : on.has('compacting')
           ? { kind: 'wait', notice: 'Wait for the compaction to finish before switching sessions.' }
-          : { kind: 'switch' }
+          : on.has('sid') && on.has('unsent')
+            ? { kind: 'wait', notice: expect.stringContaining('Wait for your messages to be sent') }
+            : { kind: 'switch' }
       expect(canSwitch(state(on)), name(on)).toEqual(want)
     }
   })
@@ -234,10 +248,10 @@ describe("App: a send's {!cmd} expansion counts as a turn", () => {
     expect(app.stores.activity.busy?.label).toBe('Running {!…}')
     expect(app.control().busy).toBe(true)
 
-    // A prompt behind it goes into the gateway's queue, not into a turn of its own.
+    // A prompt entered after it waits for it.
     await type('next')
     await press('enter')
-    expect(gw.sent('prompt.submit')).toMatchObject([{ queued: true, text: 'next' }])
+    expect(gw.sent('prompt.submit')).toEqual([])
 
     // A session switch is refused.
     await app.newSession()
@@ -256,8 +270,8 @@ describe("App: a send's {!cmd} expansion counts as a turn", () => {
     shell.resolve({ code: 0, stderr: '', stdout: 'Monday\n' })
     await vi.waitFor(() =>
       expect(gw.sent('prompt.submit')).toMatchObject([
-        { queued: true, text: 'next' },
-        { queued: true, text: 'today is Monday' }
+        { queued: true, text: 'today is Monday' },
+        { queued: true, text: 'next' }
       ])
     )
     expect(app.stores.activity.busy).toMatchObject({ label: 'Writing…', since })

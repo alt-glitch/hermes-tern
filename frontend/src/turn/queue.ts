@@ -3,7 +3,7 @@
 // rows of it. The dock's queued rows, Alt+Up and Edit (back into the composer), Alt+Enter and
 // Steer (into the running turn) and the drain once the session is idle all act here. App decides when a prompt is held or admitted.
 
-import { type DurableSessionId, type LiveSessionId, newInputId } from '../core/ids.js'
+import { type LiveSessionId, newInputId } from '../core/ids.js'
 import { errorText } from '../core/errors.js'
 import type { Image } from '../draft/attachments.js'
 import type { NoticeEntry } from '../model.js'
@@ -24,14 +24,15 @@ export interface Admitted {
 /** One of this pane's rows in the shared gateway's queue that the gateway named: it can be withdrawn. */
 type Mine = Extract<ServerQueued<Admitted>, { kind: 'mine' }>
 
-/** A prompt held here. Each is made once, so it is its own id. */
-type Held =
-  /** For the session adopted next. */
-  | { readonly kind: 'session'; readonly prompt: Prompt }
-  /** Behind its chat's model pick; then it goes as if entered with busy mode `mode`. */
-  | { readonly kind: 'model'; readonly prompt: Prompt; readonly mode: BusyMode; readonly ticket: SessionTicket }
-  /** For its chat's composer, once the switch in flight says which chat the pane shows. */
-  | { readonly kind: 'back'; readonly prompt: Prompt; readonly ticket: SessionTicket }
+/**
+ * A prompt held here until it can go. Each is made once, so it is its own id. `mode`: how it goes if
+ * a turn runs, for one entered for the shown session; without it, a turn of its own in the session
+ * adopted next.
+ */
+export interface Held {
+  readonly prompt: Prompt
+  readonly mode?: BusyMode | undefined
+}
 
 /**
  * A prompt waiting behind the turn (t3code's queued row). `local`: held by this pane; `mine`: this
@@ -50,9 +51,6 @@ export type QueuedRow =
 /** Why a prompt with images waits: a steer (and a redirect) carries text only (session.steer). */
 export const IMAGES_WAIT = 'has images: waits for this turn'
 
-/** Why a prompt behind a model pick waits. */
-const MODEL_WAIT = 'waits for the model switch'
-
 /** What the prompt queue reaches of the app. */
 export interface QueueHost {
   readonly gw: Requester
@@ -60,28 +58,26 @@ export interface QueueHost {
     notice(text: string, tone?: NoticeEntry['tone']): void
     steer(text: string): void
   }
-  /** A ticket for the shown session (its runtime id is null before the first one): stale once a switch away from it begins. */
+  /** A ticket for the shown session (its runtime id is null before the first one). */
   ticket(): SessionTicket
   /** A turn runs (Steer is offered, and acts). */
   busy(): boolean
-  /** The session is adopted and idle: the oldest held prompt may go. */
-  canDrain(): boolean
+  /** Whether `held` may go now. */
+  canDrain(held: Held): boolean
   /** Asks for a render. */
   changed(): void
   /** Puts a prompt that did not go back into the composer. */
   restore(prompt: Prompt): void
-  /** Sends a drained prompt now (the gateway must queue it, never steer with it). */
-  send(prompt: Prompt): void
-  /** `prompt` with its `{!cmd}`s run; undefined when one failed (the host put it back in the composer). */
-  expanded(sid: LiveSessionId, prompt: Prompt): Promise<{ images: Image[]; text: string } | undefined>
+  /** Sends a held prompt now; settles once it is out (its `{!cmd}`s run) and the next may go. */
+  send(held: Held): Promise<void>
 }
 
 /** The prompts waiting behind the turn: held here, then the shared gateway's queue. */
 export class PromptQueue {
-  /** Prompts held here until they can go: no session yet, a switch in flight, or a model pick. */
+  /** Prompts held here until they can go: no session yet, a switch in flight, a model pick, or one before them. */
   #held: Held[] = []
-  /** Prompts that did not go, by the chat they were for: its composer gets them when the pane shows it again. */
-  readonly #unsent = new Map<DurableSessionId, Prompt[]>()
+  /** A held prompt is on its way out: the next one waits for it. */
+  #sending = false
   /** The shared gateway's queue for this session: its FIFO, this pane's admissions, the bubbles they owe. */
   readonly server = new ServerQueue<Admitted>()
   readonly #host: QueueHost
@@ -90,81 +86,34 @@ export class PromptQueue {
     this.#host = host
   }
 
-  /**
-   * Gives `prompts` (oldest first), which did not go, back to the composer of the chat they were
-   * for: now if the pane shows it, else once it does. A chat that ended with its gateway before it
-   * had a stored id cannot be opened again: the composer takes them now.
-   */
-  recover(ticket: SessionTicket, ...prompts: Prompt[]) {
-    const host = this.#host
-
-    if (!ticket.isCurrent() && !ticket.signal.aborted) {
-      this.#held.push(...prompts.map((prompt): Held => ({ kind: 'back', prompt, ticket })))
-
-      return host.changed()
-    }
-
-    const now = host.ticket()
-    const owner = ticket.stored ?? (now.sid ? ticket.sid : null)
-
-    if (owner && now.sid !== ticket.sid && (!now.sid || now.stored !== owner)) {
-      this.#unsent.set(owner, [...(this.#unsent.get(owner) ?? []), ...prompts])
-      host.transcript.notice(`Not sent. Reopen ${owner} in this pane to recover your message.`, 'warning')
-    } else {
-      this.#restore(prompts)
-      host.transcript.notice('Not sent. Your message is back in the composer.', 'warning')
-    }
-
-    host.changed()
-  }
-
-  /** The pane shows chat `owner` now: its prompts that did not go come back. */
-  recoverDraft(owner: DurableSessionId) {
-    const prompts = this.#unsent.get(owner)
-
-    if (prompts) {
-      this.#unsent.delete(owner)
-      this.#restore(prompts)
-      this.#host.transcript.notice('Unsent input restored to the composer. Check the model before sending.', 'warning')
-    }
-  }
-
-  /** Puts `prompts` (oldest first) into the composer, before any newer draft. */
-  #restore(prompts: readonly Prompt[]) {
-    // Restore prepends, so the oldest goes back last.
-    for (const prompt of prompts.toReversed()) {
-      this.#host.restore(prompt)
-    }
-  }
-
-  /** Recovers the held prompts that will not go: their pick did not apply, or the pane left their chat. */
-  #giveBack() {
-    const back = new Map<SessionTicket['sid'], { ticket: SessionTicket; prompts: Prompt[] }>()
-    this.#held = this.#held.filter(h => {
-      if (h.kind === 'session' || (h.kind === 'model' && !h.ticket.signal.aborted)) {
-        return true
-      }
-
-      const chat = back.get(h.ticket.sid) ?? { prompts: [], ticket: h.ticket }
-      chat.prompts.push(h.prompt)
-      back.set(h.ticket.sid, chat)
-
-      return false
-    })
-
-    for (const { prompts, ticket } of back.values()) {
-      this.recover(ticket, ...prompts)
-    }
-  }
-
   /** The held prompts, oldest first. */
   get held(): readonly Prompt[] {
     return this.#held.map(h => h.prompt)
   }
 
-  /** Holds `prompt` behind the others, for the session adopted next. */
-  hold(prompt: Prompt) {
-    this.#held.push({ kind: 'session', prompt })
+  /** Whether prompts entered for the shown session have not gone yet. */
+  get unsent(): boolean {
+    return this.#sending || this.#held.some(h => h.mode)
+  }
+
+  /** Holds `prompt` behind the others, to go as `mode` says (Held). */
+  hold(prompt: Prompt, mode?: BusyMode) {
+    this.#held.push({ mode, prompt })
+  }
+
+  /** Puts the held prompts back in the composer, before any newer draft. */
+  giveBack() {
+    const back = this.#held
+    this.#held = []
+
+    // Each goes ahead of what is there, so the oldest goes last.
+    for (const { prompt } of back.toReversed()) {
+      this.#host.restore(prompt)
+    }
+
+    if (back.length) {
+      this.#host.transcript.notice('Not sent. Your message is back in the composer.', 'warning')
+    }
   }
 
   /**
@@ -172,44 +121,7 @@ export class PromptQueue {
    * overtook while its `{!cmd}`s ran.
    */
   holdFirst(prompt: Prompt) {
-    this.#held.unshift({ kind: 'session', prompt })
-  }
-
-  /** Holds `prompt` behind the model pick of `ticket`'s chat; `first`: ahead of those waiting already. */
-  holdForModel(ticket: SessionTicket, prompt: Prompt, mode: BusyMode, { first = false }: { first?: boolean } = {}) {
-    const held: Held = { kind: 'model', mode, prompt, ticket }
-
-    if (first) {
-      this.#held.unshift(held)
-    } else {
-      this.#held.push(held)
-    }
-
-    this.#host.changed()
-  }
-
-  /** Whether prompts wait behind a model pick, or behind the turn the first of them starts. */
-  get behindModel(): boolean {
-    return this.#held.some(h => h.kind === 'model')
-  }
-
-  /** Takes the oldest held prompt when it waits behind a model pick. */
-  takeBehindModel(): { prompt: Prompt; mode: BusyMode } | undefined {
-    const next = this.#held[0]
-
-    if (next?.kind !== 'model') {
-      return undefined
-    }
-
-    this.#held.shift()
-
-    return next
-  }
-
-  /** The model pick did not apply: the prompts behind it go back to their chat's composer. */
-  modelRefused() {
-    this.#held = this.#held.map(h => (h.kind === 'model' ? { kind: 'back', prompt: h.prompt, ticket: h.ticket } : h))
-    this.#giveBack()
+    this.#held.unshift({ prompt })
   }
 
   /**
@@ -234,11 +146,11 @@ export class PromptQueue {
     const own = (images: number) => ({ steer: busy && !images, why: busy && images ? IMAGES_WAIT : undefined })
 
     return [
-      ...this.#held.map(({ kind, prompt: p }): QueuedRow => {
-        const { steer, why } = own(p.images.length)
-
-        return { kind: 'local', steer, text: userText(shownText(p), p.images), why: why ?? (kind === 'model' ? MODEL_WAIT : undefined) }
-      }),
+      ...this.#held.map(({ mode, prompt: p }): QueuedRow => ({
+        kind: 'local',
+        ...(mode ? { steer: false, why: this.#sending ? 'waits for the message before it' : 'waits for the model switch' } : own(p.images.length)),
+        text: userText(shownText(p), p.images)
+      })),
       ...this.server.queued().map((q): QueuedRow => {
         switch (q.kind) {
           case 'theirs': {
@@ -264,29 +176,19 @@ export class PromptQueue {
   /**
    * Admits `prompt` into session `sid`'s FIFO now (Ink's busy-time admission): crash-durable, and in
    * every viewer's queue. Its bubble waits until the gateway starts it; a refusal puts it back in
-   * the composer. `sent`: what to send instead of expanding the prompt again (a re-queued steer).
+   * the composer. `sent`: its text with the `{!cmd}`s run.
    */
-  async admit(sid: LiveSessionId, prompt: Prompt, sent?: string) {
+  async admit(sid: LiveSessionId, prompt: Prompt, sent = prompt.text) {
     const host = this.#host
-    // Every caller passes the shown session's id: the ticket guards the awaits below.
+    // Every caller passes the shown session's id: the ticket guards the await below.
     const ticket = host.ticket()
-    const ready = sent === undefined ? await host.expanded(sid, prompt) : { images: prompt.images, text: sent }
-
-    if (!ready) {
-      return
-    }
-
-    if (ticket.signal.aborted || !ticket.isCurrent()) {
-      return this.recover(ticket, prompt)
-    }
-
     const own: OwnAdmission<Admitted> = {
       admission: { kind: 'submitting' },
       display: userText(shownText(prompt), prompt.images),
       inputId: newInputId(),
-      item: { prompt, sent: ready.text }
+      item: { prompt, sent }
     }
-    const attachments = ready.images.map(({ mime, path }) => ({ mime, path }))
+    const attachments = prompt.images.map(({ mime, path }) => ({ mime, path }))
     this.server.admit(own)
     host.changed()
 
@@ -295,7 +197,7 @@ export class PromptQueue {
         queued: true,
         session_id: sid,
         submission_id: own.inputId,
-        text: ready.text || (attachments.length ? IMAGE_ONLY_PROMPT : ''),
+        text: sent || (attachments.length ? IMAGE_ONLY_PROMPT : ''),
         ...(attachments.length ? { attachments } : {})
       })
       // Only the shared gateway admits into a queue; its receipt names the admission.
@@ -311,12 +213,11 @@ export class PromptQueue {
       if (own.admission.kind === 'submitting') {
         this.server.drop(own)
 
-        if (ticket.signal.aborted || !ticket.isCurrent()) {
-          return this.recover(ticket, prompt)
+        // With no session shown the gateway went away, and this chat comes back.
+        if (ticket.isCurrent() || !host.ticket().sid) {
+          host.transcript.notice(`Not queued: ${errorText(error)}. Your message is back in the composer.`, 'error')
+          host.restore(prompt)
         }
-
-        host.transcript.notice(`Not queued: ${errorText(error)}. Your message is back in the composer.`, 'error')
-        host.restore(prompt)
       }
     }
 
@@ -349,8 +250,6 @@ export class PromptQueue {
     void this.#withdraw(sid, q).then(out => {
       if (out && ticket.isCurrent()) {
         host.restore(q.own.item.prompt)
-      } else if (out) {
-        this.recover(ticket, q.own.item.prompt)
       }
 
       host.changed()
@@ -373,7 +272,7 @@ export class PromptQueue {
 
     const item = this.#held[index]
 
-    if (!item) {
+    if (!item || item.mode) {
       return
     }
 
@@ -394,9 +293,7 @@ export class PromptQueue {
     void steerTurn(host.gw, sid, text).then(r => {
       if (!ticket.isCurrent()) {
         // The view left the session: the transcript is another's, and so would the drain be.
-        if (!r.ok && item.kind !== 'session') {
-          this.recover(ticket, prompt)
-        } else if (!r.ok) {
+        if (!r.ok) {
           host.restore(prompt)
           host.transcript.notice('The steer did not land before the session changed. It is back in the composer.', 'warning')
         }
@@ -453,16 +350,20 @@ export class PromptQueue {
     })
   }
 
-  /** Sends the oldest held prompt once the session is adopted and idle (no turn, switch, model pick or startup image pending); true when one went. */
-  drain(): boolean {
-    this.#giveBack()
-    const next = this.#host.canDrain() ? this.#held.shift() : undefined
+  /** Sends the held prompts that may go, oldest first, each once the one before it is out. */
+  drain() {
+    const next = this.#sending ? undefined : this.#held.find(h => this.#host.canDrain(h))
 
-    if (next) {
-      this.#host.send(next.prompt)
+    if (!next) {
+      return
     }
 
-    return next !== undefined
+    this.#held = this.#held.filter(h => h !== next)
+    this.#sending = true
+    void this.#host.send(next).then(() => {
+      this.#sending = false
+      this.drain()
+    })
   }
 
   /** The shared gateway's queued row at dock index `index`, if this pane can act on it. */
@@ -518,12 +419,8 @@ export class PromptQueue {
       return host.changed()
     }
 
-    if (!(await this.#withdraw(sid, q))) {
+    if (!(await this.#withdraw(sid, q)) || !ticket.isCurrent()) {
       return
-    }
-
-    if (!ticket.isCurrent()) {
-      return this.recover(ticket, prompt)
     }
 
     const r = await steerTurn(host.gw, sid, sent)

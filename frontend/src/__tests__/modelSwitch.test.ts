@@ -3,10 +3,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { localCommand } from '../commands/local.js'
+import { storedSessionId } from '../core/ids.js'
 import { openModelPicker } from '../overlays/models.js'
 
 import { busy, settle, setup } from './appSetup.js'
-import { given, key, must, stub } from './fakes.js'
+import { given, key, must, type Reply } from './fakes.js'
 
 vi.mock('@hermes/shared/prompt-history', () => ({ append: () => undefined, load: () => [] }))
 
@@ -14,22 +15,67 @@ beforeEach(() => {
   delete process.env['HERMES_TERN_LAUNCH']
 })
 
+/** The app on a gateway that queues prompts; `answers` holds each request of a method until the test settles it. */
+function start(replies: Record<string, Reply> = {}, held: readonly string[] = ['session.mutate']) {
+  const answers: Record<string, PromiseWithResolvers<unknown>[]> = {}
+
+  const hold = (method: string) => () => {
+    const answer = Promise.withResolvers<unknown>()
+    answers[method] = [...(answers[method] ?? []), answer]
+
+    return answer.promise
+  }
+
+  const t = setup({
+    'prompt.submit': () => ({ admission_id: 'a1', status: 'queued' }),
+    'session.resume': () => ({ execution_generation: 7, revision: 1 }),
+    ...Object.fromEntries(held.map(method => [method, hold(method)])),
+    ...replies
+  })
+  given.info(t.app, { model: 'old', reasoning_effort: 'medium' })
+
+  return {
+    ...t,
+    /** Answers the oldest open request of `method`: an error rejects it. */
+    answer: async (method: string, reply: unknown) => {
+      const open = must(answers[method]?.shift())
+
+      if (reply instanceof Error) {
+        open.reject(reply)
+      } else {
+        open.resolve(reply)
+      }
+
+      await settle()
+    },
+    enter: async (text: string) => {
+      await t.type(text)
+      await t.press(key('enter'))
+    },
+    /** Waits for the dock's next frame to have, or not have, `text`. */
+    hides: (text: string) => vi.waitFor(() => expect(t.dockText()).not.toContain(text)),
+    shows: (text: string) => vi.waitFor(() => expect(t.dockText()).toContain(text)),
+    notices: () => t.app.transcript.entries.flatMap(e => (e.kind === 'notice' ? [e.text] : [])),
+    texts: (method: string) => t.sent(method).map(p => p['text']),
+    updated: async (payload: Record<string, unknown>) => {
+      t.emit('event', { payload: { operation: 'model', ...payload }, session_id: 's1', type: 'session.updated' })
+      await settle()
+    }
+  }
+}
+
 describe('App: a model switch', () => {
-  it('shows the pending model on Enter; the first message waits for model, effort and Fast, the next one for the turn it starts', async () => {
-    const model = Promise.withResolvers<unknown>()
-    const fast = Promise.withResolvers<unknown>()
-    const { app, dockText, emit, press, sent, type } = setup({
-      'config.set': () => fast.promise,
-      'model.options': () => ({
-        model: 'old',
-        providers: [{ capabilities: { next: { fast: true, reasoning: true } }, models: ['old', 'next'], name: 'P', slug: 'p' }]
-      }),
-      'session.mutate': () => model.promise,
-      'session.resume': () => ({ execution_generation: 1, revision: 1 }),
-      'session.steer': () => ({ status: 'queued' })
-    })
-    given.info(app, { model: 'old', reasoning_effort: 'medium' })
-    app.stores.state.busyMode = 'steer'
+  it('shows the picked model on Enter; messages wait for the answer, then go in the order typed, each once the one before it is out', async () => {
+    const { answer, app, enter, hides, press, queuedRows, sent, shows, texts } = start(
+      {
+        'config.set': () => new Promise(() => undefined),
+        'model.options': () => ({
+          model: 'old',
+          providers: [{ capabilities: { next: { fast: true, reasoning: true } }, models: ['old', 'next'], name: 'P', slug: 'p' }]
+        })
+      },
+      ['session.mutate', 'shell.exec']
+    )
     openModelPicker(app)
     await settle()
     await press(key('down'))
@@ -37,114 +83,176 @@ describe('App: a model switch', () => {
     await press(key('f', { ctrl: true }))
     await press(key('enter'))
     expect(app.overlays).toHaveLength(0)
-    expect(dockText()).toContain('next · pending')
-    await type('one')
-    await press(key('enter'))
-    await type('two')
-    await press(key('enter'))
+    await shows('next · pending')
     expect(sent('session.mutate')).toMatchObject([{ operation: 'model', payload: { model: 'next', provider: 'p', reasoning: 'high' } }])
-    model.resolve({ effort: 'high', model: 'next' })
-    await settle()
+
+    await enter('one {!date}')
+    await enter('/steer two')
+    expect([...texts('prompt.submit'), ...sent('shell.exec')]).toEqual([])
+    await answer('session.mutate', { model: 'next' })
+    expect(app.session.info).toMatchObject({ model: 'next', provider: 'p' })
+    await hides('pending')
+    // Fast went out, and nothing waits for its answer.
     expect(sent('config.set')).toMatchObject([{ key: 'fast', value: 'fast' }])
-    expect(sent('prompt.submit')).toEqual([])
-    fast.resolve({ value: 'fast' })
-    await settle()
-    expect(dockText()).not.toContain('pending')
-    expect(app.session.info).toMatchObject({ model: 'next', reasoning_effort: 'high' })
-    await type('three')
-    await press(key('enter'))
-    expect(sent('prompt.submit')).toMatchObject([{ session_id: 's1', text: 'one' }])
-    expect(sent('session.steer')).toEqual([])
-    emit('event', { payload: {}, session_id: 's1', type: 'message.start' })
-    await settle()
-    expect(sent('session.steer')).toMatchObject([{ text: 'two' }, { text: 'three' }])
-    expect(sent('prompt.submit')).toHaveLength(1)
+    await vi.waitFor(() => expect(queuedRows()).toEqual([{ actions: ['edit'], note: 'waits for the message before it', text: 'two' }]))
+
+    // Another pick while the first message's command runs does not let the second one pass.
+    await enter('/model later')
+    await answer('session.mutate', { model: 'later' })
+    expect(texts('prompt.submit')).toEqual([])
+    await answer('shell.exec', { code: 0, stderr: '', stdout: 'Monday' })
+    expect(sent('prompt.submit')).toMatchObject([{ text: 'one Monday' }, { queued: true, text: 'two' }])
   })
 
-  it('a pick the gateway kept for the turn end takes its full name, with Fast and the default; another window’s model is reported', async () => {
-    const { app, dockText, emit, press, sent, type } = setup({
-      'cli.exec': p => {
-        const [, verb, name] = stub<string[]>(p['argv'])
-        const known = verb === 'set' || name === 'model_aliases.work.model'
-
-        return { blocked: false, code: known ? 0 : 1, output: known ? 'deployment-7\n' : '' }
-      },
-      'config.set': () => ({ value: 'fast' }),
-      'model.options': () => ({
-        model: 'old',
-        providers: [{ capabilities: { 'claude-opus-5.5': { fast: true, reasoning: true } }, models: ['old', 'claude-opus-5.5'], name: 'P', slug: 'p' }]
-      }),
-      'prompt.submit': () => ({ admission_id: 'a1', status: 'queued' }),
-      'session.mutate': p => {
-        const { model } = stub<{ model: string }>(p['payload'])
-
-        // An event that comes before the receipt: this pick's (the turn ended at once), or an older one's.
-        if (model.startsWith('gpt')) {
-          emit('event', { payload: { model: 'openai/gpt-5.5', operation: 'model', revision: model === 'gpt5' ? 3 : 1 }, session_id: 's1', type: 'session.updated' })
-        }
-
-        return { model, revision: 2, status: 'deferred' }
-      },
-      'session.resume': () => ({ execution_generation: 1, revision: 1 })
+  it('during a turn: steers and redirects go at once, the rest until the gateway keeps the pick; then its events alone say what came of it', async () => {
+    let steer = 'queued'
+    const { answer, app, enter, hides, notices, press, queuedRows, sent, shows, texts, updated } = start({
+      'session.redirect': () => ({ status: 'redirected' }),
+      'session.steer': () => ({ status: steer }),
+      'shell.exec': () => ({ code: 0, stderr: '', stdout: 'Monday' })
     })
-    const land = async (model: string) => {
-      emit('event', { payload: { model, operation: 'model', provider: 'p' }, session_id: 's1', type: 'session.updated' })
-      await settle()
-    }
-    const failed = () => app.transcript.entries.filter(e => e.kind === 'notice' && e.tone === 'error')
-    given.info(app, { model: 'old', reasoning_effort: 'medium' })
     given.busy(app.stores, { ...busy })
-    openModelPicker(app, true)
-    await settle()
-    await press(key('down'))
-    await press(key('f', { ctrl: true }))
-    await press(key('enter'))
-    await type('later')
-    await press(key('enter'))
-    expect(sent('prompt.submit')).toEqual([])
-    await land('anthropic/claude-opus-5.5')
-    expect(failed()).toEqual([])
-    expect(sent('config.set')).toMatchObject([{ key: 'fast', value: 'fast' }])
-    expect(sent('cli.exec')).toContainEqual({ argv: ['config', 'set', 'model.default', 'anthropic/claude-opus-5.5'] })
-    expect(sent('prompt.submit')).toMatchObject([{ queued: true, text: 'later' }])
+    await enter('/model reset')
+    await enter('later {!date}')
+    await enter('after')
+    app.stores.state.busyMode = 'steer'
+    await enter('now')
+    app.stores.state.busyMode = 'interrupt'
+    await enter('instead')
+    expect(texts('session.steer')).toEqual(['now'])
+    expect(texts('session.redirect')).toEqual(['instead'])
+    await vi.waitFor(() => expect(queuedRows()[0]).toEqual({ actions: ['edit'], note: 'waits for the model switch', text: 'later {!date}' }))
+    await press(key('enter', { alt: true }))
+    expect(texts('session.steer')).toEqual(['now'])
+    expect(texts('prompt.submit')).toEqual([])
 
-    for (const [asked, got] of [['sonnet', 'anthropic/claude-sonnet-4.6'], ['work', 'deployment-7']] as const) {
-      await must(localCommand('model')).run(app, asked)
-      await land(got)
-      expect(failed()).toEqual([])
-      expect(app.transcript.entries.at(-1)).toMatchObject({ text: `Switched to ${got}.` })
-    }
+    await answer('session.mutate', { model: 'default-model', status: 'deferred' })
+    expect(sent('prompt.submit')).toMatchObject([{ queued: true, text: 'later Monday' }, { queued: true, text: 'after' }])
+    // The dock names the model that runs, with nothing left to clear if the gateway never says more.
+    await shows('old')
+    await hides('pending')
+    expect(notices().at(-1)).toBe('Model switches to default-model from the next turn.')
 
-    await must(localCommand('model')).run(app, 'gpt5')
-    await settle()
-    expect(app.transcript.entries.at(-1)).toMatchObject({ text: 'Switched to openai/gpt-5.5.' })
-    await must(localCommand('model')).run(app, 'gpt-5.5')
-    await settle()
-    expect(dockText()).toContain('gpt-5.5 · pending')
-    await land('openai/gpt-5.5-mini')
-    expect(failed()).toMatchObject([{ text: expect.stringContaining('changed to openai/gpt-5.5-mini instead') }])
+    // A steer the turn no longer takes is queued as it went out: its command ran once.
+    steer = 'rejected'
+    app.stores.state.busyMode = 'steer'
+    await enter('too late {!date}')
+    expect(texts('prompt.submit').at(-1)).toBe('too late Monday')
+    expect(sent('shell.exec')).toHaveLength(2)
+
+    await updated({ detail: 'no such route', model: 'old', status: 'refused', target_model: 'gone' })
+    expect(notices().at(-1)).toBe('Could not switch to gone: no such route')
   })
 
-  it('a window that never picked can answer the gateway’s question about a guarded model, and sees its warning', async () => {
-    const { app, emit, press, sent } = setup({
-      'session.mutate': () => ({ model: 'pricey', warning: 'The next turn may compact.' }),
-      'session.resume': () => ({ execution_generation: 1, revision: 1 })
-    })
-    given.info(app, { model: 'original' })
+  it('any window asks about a guarded model from the event, closes the question once it is settled, and asks once', async () => {
+    const { answer, app, enter, notices, press, sent, updated } = start()
     const payload = { model: 'pricey', provider: 'p', reasoning: 'high' }
-    const ask = { committed_model: 'original', confirm: 'tok-9', confirm_message: 'Pricey model', operation: 'model', payload, status: 'confirmation_required' }
-    emit('event', { payload: ask, session_id: 's1', type: 'session.updated' })
-    await settle()
+    const ask = { confirm: 'tok-1', confirm_message: 'Pricey model', payload, status: 'confirmation_required', target_model: 'pricey' }
+    await updated(ask)
     expect(app.overlays).toHaveLength(1)
-    // Another window answered: the question goes. Asked again, this one answers.
-    emit('event', { payload: { model: 'other', operation: 'model' }, session_id: 's1', type: 'session.updated' })
-    await settle()
+    await updated({ model: 'other' })
     expect(app.overlays).toHaveLength(0)
-    emit('event', { payload: ask, session_id: 's1', type: 'session.updated' })
-    await settle()
+
+    await updated(ask)
     await press(key('enter'))
-    expect(sent('session.mutate')).toMatchObject([{ operation: 'model', payload: { ...payload, confirm: 'tok-9' } }])
-    expect(app.session.info?.model).toBe('pricey')
-    expect(app.transcript.entries).toContainEqual(expect.objectContaining({ text: 'The next turn may compact.', tone: 'warning' }))
+    expect(sent('session.mutate')).toMatchObject([{ operation: 'model', payload: { ...payload, confirm: 'tok-1' } }])
+    await enter('behind it')
+    await answer('session.mutate', { confirm: 'tok-2', confirm_message: 'Pricey again', status: 'confirmation_required' })
+    expect(app.overlays).toHaveLength(0)
+    expect(notices()).toContain('Could not switch to pricey: Pricey again')
+    expect(app.stores.composer.take()).toBe('behind it')
+
+    // The question belongs to its chat.
+    await updated(ask)
+    given.session(app, 's2')
+    await press(key('enter'))
+    expect(sent('session.mutate')).toHaveLength(1)
+  })
+
+  it('a switch that fails, or a gateway that goes away, returns what did not go to the composer; the view stays until then', async () => {
+    const { answer, app, attach, emit, enter, notices, queuedRows, sent, shows, type } = start({}, ['session.mutate', 'session.steer', 'prompt.submit'])
+    const { attachments, composer } = app.stores
+    await enter('/model next')
+    await attach()
+    await enter('first')
+    await enter('second')
+    await type('newer')
+    await app.resume(storedSessionId('other'))
+    expect(notices().at(-1)).toContain('Wait for your messages')
+    await answer('session.mutate', new Error('route unavailable'))
+    expect(notices().slice(-2)).toEqual(['Could not switch to next: route unavailable', 'Not sent. Your message is back in the composer.'])
+    expect(composer.take()).toBe('first\nsecond\nnewer')
+    expect(attachments.take()).toHaveLength(1)
+    expect(app.session.info?.model).toBe('old')
+
+    // Waiting for a pick, on its way as a steer, or on its way into the queue.
+    for (const [method, mode] of [['session.mutate', 'queue'], ['session.steer', 'steer'], ['prompt.submit', 'queue']] as const) {
+      given.session(app, 's1')
+
+      if (method === 'session.mutate') {
+        await enter('/model next')
+      }
+
+      given.busy(app.stores, { ...busy })
+      app.stores.state.busyMode = mode
+      await enter(method)
+      expect(sent(method).length, method).toBeGreaterThan(0)
+
+      if (method === 'session.steer') {
+        app.stores.activity.endBusy()
+        await app.resume(storedSessionId('other'))
+        expect(notices().at(-1)).toContain('Wait for your messages')
+      }
+
+      emit('exit', null)
+      await answer(method, new Error('disconnected'))
+      await shows(method)
+      expect(composer.take(), method).toBe(method)
+      app.stores.activity.endBusy()
+    }
+
+    // One entered while the gateway is away is for the next session: a turn of its own there.
+    app.stores.state.busyMode = 'steer'
+    await enter('meanwhile')
+    given.session(app, 's1')
+    given.busy(app.stores, { ...busy })
+    app.stores.queue.drain()
+    await settle()
+    await vi.waitFor(() => expect(queuedRows()).toEqual([{ actions: ['steer', 'edit'], text: 'meanwhile' }]))
+  })
+
+  it('sends quick picks one after the other, and an answer that comes after the view moved changes nothing there', async () => {
+    const { answer, app, enter, hides, notices, sent, shows } = start({}, ['session.mutate', 'config.set', 'cli.exec'])
+    await enter('/model first')
+    await enter('/model second')
+    await shows('second · pending')
+    expect(sent('session.mutate')).toHaveLength(1)
+    await answer('session.mutate', { execution_generation: 8, model: 'first', revision: 2 })
+    expect(sent('session.mutate')[1]).toMatchObject({ expected_revision: 2, payload: { model: 'second' } })
+    await answer('session.mutate', { model: 'second' })
+    expect(notices()).toEqual(['Switched to second.'])
+
+    const model = must(localCommand('model'))
+    void model.run(app, 'third --global')
+    void must(localCommand('fast')).run(app, 'on')
+    void app.setEffort('high', 'global')
+    await settle()
+    await answer('session.mutate', { model: 'third' })
+    void model.run(app, 'fourth')
+    void must(localCommand('fast')).run(app, 'on')
+    void app.setEffort('low', 'global')
+    await settle()
+    given.session(app, 's2')
+    given.info(app, { model: 'another', reasoning_effort: 'medium' })
+    const before = notices()
+    await answer('session.mutate', { model: 'fourth' })
+    await answer('config.set', { value: 'fast' })
+    await answer('config.set', {})
+    await answer('config.set', new Error('late'))
+    await answer('config.set', new Error('late'))
+    await answer('cli.exec', { code: 0 })
+    expect(notices()).toEqual(before)
+    expect(app.session.info).toEqual({ model: 'another', reasoning_effort: 'medium' })
+    await hides('pending')
   })
 })

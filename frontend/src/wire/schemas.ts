@@ -15,26 +15,21 @@ import type { Counters } from '../model.js'
 /** `schema`, or undefined when the field is missing or not that shape (the old code read it unchecked). */
 export const loose = <T>(schema: z.ZodMiniType<T>) => z.catch(z.optional(schema), undefined)
 
-export const modelOutcome = z.object({
-  committed_model: loose(z.string()),
-  operation: loose(z.string()),
-  model: loose(z.string()),
-  provider: loose(z.string()),
-  status: loose(z.string()),
+/** What the gateway says of a model pick, in session.mutate's answer or in `session.updated`; `payload`: the pick a question is about. */
+export const modelAnswer = z.object({
   confirm: loose(z.string()),
-  confirm_required: loose(z.boolean()),
   confirm_message: loose(z.string()),
-  effort: loose(z.string()),
-  /** The pick a confirmation is about, as it was asked for. */
+  detail: loose(z.string()),
+  model: loose(z.string()),
+  operation: loose(z.string()),
   payload: loose(z.object({ model: z.string(), provider: loose(z.string()), reasoning: loose(z.string()) })),
-  revision: loose(z.number()),
-  target_model: loose(z.string()),
-  warning: loose(z.string()),
+  provider: loose(z.string()),
   reason: loose(z.string()),
-  detail: loose(z.string())
+  status: loose(z.string()),
+  target_model: loose(z.string())
 })
 
-export type ModelOutcome = z.infer<typeof modelOutcome>
+export type ModelAnswer = z.infer<typeof modelAnswer>
 
 /** Keeps the items `item` reads and drops the rest. */
 export function rowsOf<T>(item: z.ZodMiniType<T>, items: readonly unknown[]): T[] {

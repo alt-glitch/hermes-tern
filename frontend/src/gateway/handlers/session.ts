@@ -14,7 +14,7 @@ import type { Compactions } from '../../transcript/compactions.js'
 import type { Transcript } from '../../transcript/store.js'
 import { shownText, userImages } from '../../turn/prompt.js'
 import type { PromptQueue } from '../../turn/queue.js'
-import { type ModelOutcome, pendingRows, usageCounters } from '../../wire/schemas.js'
+import { type ModelAnswer, pendingRows, usageCounters } from '../../wire/schemas.js'
 import type { Handlers } from '../dispatch.js'
 
 /** What the session's events reach of the app. */
@@ -28,11 +28,11 @@ export interface SessionCx {
   readonly automation: Pick<Automation, 'apply'>
   readonly title: Pick<SessionTitle, 'read' | 'set'>
   readonly queue: { readonly server: Pick<PromptQueue['server'], 'update'> }
-  readonly transcript: Pick<Transcript, 'notice' | 'started' | 'usageTick'> & { readonly compactions: Pick<Compactions, 'contextUsed'> }
+  readonly transcript: Pick<Transcript, 'started' | 'usageTick'> & { readonly compactions: Pick<Compactions, 'contextUsed'> }
+  /** The gateway settled a model pick, this window's or another's. */
+  modelUpdated(r: ModelAnswer): void
   /** Tells Tern the session's folder (OSC 7), when it moved. */
   reportCwd(): void
-  /** The gateway settled a model pick made during a turn, this pane's or another window's. */
-  modelUpdated(outcome: ModelOutcome): void
 }
 
 /** The session's events. */

@@ -119,7 +119,7 @@ describe('the working row is ended only by the work that owns it', () => {
     const { app, emit, enter, gw } = setup({ 'prompt.submit': () => ({ admission_id: 'a1', status: 'queued' }), 'shell.exec': shell.reply })
     await enter('today is {!date}')
     await enter('next')
-    expect(gw.sent('prompt.submit')).toMatchObject([{ queued: true, text: 'next' }])
+    expect(gw.sent('prompt.submit')).toEqual([])
 
     // The turn starts (another viewer's prompt, say) while the expansion runs: it takes the row.
     await emit('message.start')
@@ -128,7 +128,7 @@ describe('the working row is ended only by the work that owns it', () => {
     await vi.waitFor(() => expect(app.stores.composer.text).toBe('today is {!date}'))
 
     expect(app.stores.activity.busy).toBe(row)
-    // Only the admission into the gateway's queue went out: no prompt was sent into the turn.
+    // The one behind it went into the gateway's queue: no prompt was sent into the turn.
     expect(gw.sent('prompt.submit')).toMatchObject([{ queued: true, text: 'next' }])
   })
 
@@ -190,10 +190,13 @@ function queueSetup() {
     busy: () => true,
     canDrain: () => state.canDrain,
     changed: () => undefined,
-    expanded: (_sid, prompt) => Promise.resolve(prompt),
     gw: gw.client,
     restore: prompt => log.push(`restore ${prompt.text}`),
-    send: prompt => log.push(`send ${prompt.text}`),
+    send: ({ prompt }) => {
+      log.push(`send ${prompt.text}`)
+
+      return Promise.resolve()
+    },
     ticket: () => sessionTicket(() => state.sid, new AbortController().signal),
     transcript: {
       notice: (text, tone) => log.push(`${tone ?? 'info'}: ${text}`),
@@ -367,7 +370,7 @@ describe('/compress takes back only its own compaction, and only in its own sess
       gw: new FakeGateway().client,
       life: { reload: () => Promise.resolve(undefined), resume: () => Promise.resolve() },
       queue: { count: () => 0 },
-      router: { behind: () => undefined, send: () => undefined },
+      router: { route: () => undefined, send: () => Promise.resolve() },
       setCompacting: () => undefined,
       state: { ref: { live: liveSessionId('s1'), stored: null }, ticket: () => sessionTicket(() => liveSessionId('s1'), new AbortController().signal), usage: null },
       submit: () => undefined,

@@ -295,9 +295,10 @@ export class AppActions {
       awaitingStartup: this.#cx.attachments.awaitingStartup,
       busy: activity.busy !== null,
       compacting: activity.compacting !== undefined,
-      pendingModel: this.#cx.state.pendingModel,
+      picking: this.#cx.state.pendingModel !== undefined,
       sid: this.#cx.state.ref.live,
-      switching: this.#cx.life.switching
+      switching: this.#cx.life.switching,
+      unsent: this.#cx.queue.unsent
     }
   }
 
@@ -379,7 +380,7 @@ export class AppActions {
       this.#cx.activity.startCompaction({ manual })
     } else {
       this.#cx.activity.endCompaction()
-      this.#cx.router.drain()
+      this.#cx.queue.drain()
     }
   }
 
@@ -450,7 +451,7 @@ export class AppActions {
   /** `hermes -q … --image …`: attaches the image to the first session, then lets the startup query go. */
   async attachStartupImage(sid: string) {
     await this.#cx.attachments.attachStartup(sid)
-    this.#cx.router.drain()
+    this.#cx.queue.drain()
     this.#cx.changed()
   }
 

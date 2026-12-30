@@ -49,7 +49,7 @@ import type { SurfaceHost } from '../surface/host.js'
 import { Transcript } from '../transcript/store.js'
 import { Activity } from '../turn/activity.js'
 import { PromptQueue } from '../turn/queue.js'
-import { canDrain, canSwitch, PromptRouter } from '../turn/router.js'
+import { canGo, canSwitch, PromptRouter } from '../turn/router.js'
 import { agentFinishedLine, processExitedLine } from '../view/backgroundLines.js'
 import type { WelcomeContext } from '../view/welcome.js'
 
@@ -192,13 +192,12 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
   /** The prompts waiting behind the turn: held here, and the shared gateway's queue for this session. */
   const queue: PromptQueue = new PromptQueue({
     busy: () => Boolean(activity.busy),
-    canDrain: () => canDrain(act().gates()),
+    canDrain: held => canGo(act().gates(), held),
     changed,
-    expanded: (sid, prompt) => router.expanded(sid, prompt),
     gw,
     restore: prompt => act().restore(prompt),
-    send: prompt => router.send(prompt, { queued: true }),
-    ticket: () => life.replyTicket(),
+    send: held => router.go(held),
+    ticket: () => session.ticket(),
     transcript
   })
   /** Where each prompt goes: sent, the busy path, behind the turn, or held. */
@@ -209,7 +208,7 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
     gw,
     queue,
     restore: prompt => act().restore(prompt),
-    ticket: () => life.replyTicket(),
+    ticket: () => session.ticket(),
     transcript
   })
   const shared = {
@@ -237,13 +236,13 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
     transcript
   }
   /** Which session the pane shows and how it switches: views, held requests, and the steps each adopt runs in order. */
-  const life: SessionLifecycle = new SessionLifecycle(
+  const life = new SessionLifecycle(
     {
       attachStartup: sid => act().attachStartupImage(sid),
       awaitingStartup: () => attachments.awaitingStartup,
       canSwitch: () => canSwitch(act().gates()),
       changed,
-      drain: () => router.drain(),
+      drain: () => queue.drain(),
       gw,
       launch,
       rename: (sid, text) => title.rename(sid, text),

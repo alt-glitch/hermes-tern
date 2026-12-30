@@ -10,19 +10,177 @@ import type { ModelOptionProvider, ModelOptionsResult } from '@hermes/shared/gat
 import { modelSearchText } from '@hermes/shared/model-search-text'
 import type { Key, PickerColumn, PickerGroup, PickerItem, PickerScope } from '@stencil-hq/tern'
 
+import type { ChatPorts } from '../app/ports.js'
 import { optional } from '../core/assert.js'
 import { errorText } from '../core/errors.js'
+import { mutateSession, type ParsedModelArg } from '../hermes/mutate.js'
 import { providerDisplayNames } from '../hermes/providers.js'
 import { cachedModelOptions, fetchModelOptions } from '../modelCaps.js'
 import { levelsFor } from '../session/effort.js'
+import { setFast } from '../session/fast.js'
+import { rpc } from '../wire/rpc.js'
+import { type ModelAnswer, modelAnswer } from '../wire/schemas.js'
 
 import { isFastable as fastable, modelCaps as caps, modelItemOf as itemOf, modelPreview as preview, type ModelRow as Row } from './modelsView.js'
-import { type ModelsHost, switchModel } from './modelSwitch.js'
 import type { Overlay } from './overlay.js'
+import { confirmOverlay } from './prompts.js'
 import { editQuery, hitRuns, moveSelection, rank } from './search.js'
+
+/** What the model picker reaches of the app. */
+export type ModelsHost = Pick<ChatPorts, 'changed' | 'close' | 'gw' | 'open' | 'overlays' | 'releasePrompts' | 'session' | 'setEffort' | 'transcript'>
 
 const KEY = 'models'
 const ALL = 'all'
+
+const CONFIRM_TITLE = 'Confirm model switch'
+
+/** What a pick asks for: the model, and what was chosen beside it. */
+export interface ModelTarget extends ParsedModelArg {
+  effort?: string | undefined
+  fast?: 'fast' | 'normal' | undefined
+  /** The gateway's token for a guarded model the user said yes to. */
+  confirm?: string | undefined
+}
+
+/** Persists the profile's default provider and model in config.yaml via `cli.exec`. */
+async function saveDefaultModel(gw: ModelsHost['gw'], model: string, provider: string): Promise<void> {
+  const steps: string[][] = [
+    ...(provider ? [['config', 'set', 'model.provider', provider]] : []),
+    ['config', 'set', 'model.default', model]
+  ]
+
+  for (const argv of steps) {
+    const r = await rpc(gw, 'cli.exec', { argv })
+
+    if (r?.blocked) {
+      throw new Error(r.hint || `\`hermes ${argv.join(' ')}\` cannot run here.`)
+    }
+
+    if (r?.code) {
+      throw new Error(r.output?.trim() || `\`hermes ${argv.join(' ')}\` exited with code ${r.code}.`)
+    }
+  }
+}
+
+/** "Save as default": the effort picked with the model, then the model. Nothing waits for it. */
+async function saveDefaults(host: ModelsHost, effort: string | undefined, model: string, provider: string) {
+  const sid = host.session.ref.live
+
+  if (effort) {
+    await host.setEffort(effort, 'global')
+  }
+
+  const failed = await saveDefaultModel(host.gw, model, provider).then(() => '', errorText)
+
+  if (sid === host.session.ref.live) {
+    host.transcript.notice(failed ? `Could not save default model: ${failed}` : `Saved ${model} as default.`, failed ? 'error' : 'info')
+    host.changed()
+  }
+}
+
+function sayRefused(host: ModelsHost, model: string, { confirm_message, detail, reason }: ModelAnswer) {
+  host.transcript.notice(`Could not switch to ${model}: ${detail || confirm_message || reason || 'the gateway did not confirm it'}`, 'error')
+}
+
+/** Asks about a guarded model; a yes picks it again with the gateway's token. */
+function askToSwitch(host: ModelsHost, target: ModelTarget, { confirm, confirm_message: message }: ModelAnswer) {
+  const sid = host.session.ref.live
+
+  host.open(
+    confirmOverlay(host, {
+      confirm: target.global ? 'Switch and save anyway' : 'Switch anyway',
+      detail: message || `Switch to ${target.payload.model}?`,
+      onConfirm: () => {
+        if (sid === host.session.ref.live) {
+          void switchModel(host, { ...target, confirm })
+        }
+      },
+      title: CONFIRM_TITLE
+    })
+  )
+}
+
+/**
+ * Switches the shown session's model. Its name shows at once, and prompts wait until the gateway
+ * answers. During a turn it answers `deferred`: it keeps the pick for the next turn, so the pick is
+ * over here too; session.info names the model once it runs, and modelUpdated hears if it does not.
+ */
+export async function switchModel(host: ModelsHost, target: ModelTarget) {
+  const { gw, session, transcript } = host
+  const { confirm, effort, fast, global, payload } = target
+  const sid = session.ref.live ?? ''
+  const before = session.pendingModel?.answer
+
+  const ask = async (): Promise<ModelAnswer> => {
+    // The gateway fences each write by the revision the last one made.
+    await before
+
+    try {
+      return modelAnswer.parse(await mutateSession(gw, sid, 'model', { ...payload, ...optional('reasoning', effort), ...optional('confirm', confirm) }))
+    } catch (error) {
+      return { detail: errorText(error) }
+    }
+  }
+
+  const pick = { answer: ask(), name: payload.model }
+  session.pendingModel = pick
+  host.changed()
+  const r = await pick.answer
+
+  // A newer pick replaced it, or the view moved to another chat.
+  if (session.pendingModel !== pick) {
+    return
+  }
+
+  delete session.pendingModel
+
+  if (r.model) {
+    const provider = r.provider || payload.provider
+
+    if (r.status === 'deferred') {
+      transcript.notice(`Model switches to ${r.model} from the next turn.`)
+    } else {
+      session.info = { ...session.info, model: r.model, ...optional('provider', provider) }
+      transcript.notice(`Switched to ${r.model}.`)
+    }
+
+    if (fast) {
+      void setFast(host, fast)
+    }
+
+    if (global) {
+      void saveDefaults(host, effort, r.model, provider ?? '')
+    }
+  } else if (r.confirm && !confirm) {
+    askToSwitch(host, target, r)
+  } else {
+    sayRefused(host, payload.model, r)
+  }
+
+  host.releasePrompts(Boolean(r.model))
+  host.changed()
+}
+
+/**
+ * The gateway settled a model pick (`session.updated`), this window's or another's. Every window
+ * hears of a refusal and of a question about a guarded model, and an open question closes.
+ */
+export function modelUpdated(host: ModelsHost, r: ModelAnswer) {
+  const asked = host.overlays.find(o => o.key === `confirm:${CONFIRM_TITLE}`)
+
+  if (asked) {
+    host.close(asked)
+  }
+
+  if (r.status === 'refused') {
+    sayRefused(host, r.target_model ?? '', r)
+  } else if (r.confirm && r.payload) {
+    const { model, provider, reasoning } = r.payload
+    askToSwitch(host, { effort: reasoning, global: false, payload: { model, ...optional('provider', provider) } }, r)
+  }
+
+  host.changed()
+}
 
 /** Opens the model picker over the session; `global` starts with Save as default on. */
 export function openModelPicker(host: ModelsHost, global = false) {
@@ -143,16 +301,17 @@ export function openModelPicker(host: ModelsHost, global = false) {
   const choose = (id: string | undefined) => {
     const row = id ? rowById.get(id) : undefined
 
-    if (!row || closed || host.session.ref.live !== openSid) {
+    if (!row) {
       return
     }
 
     host.close(overlay)
     void switchModel(host, {
-      global: saveDefault,
-      payload: { model: row.model, provider: row.provider.slug },
+      // The effort goes with the model when it changed.
       effort: effort !== startEffort && levelsFor(caps(row)).some(l => l.id === effort) ? effort : undefined,
-      fast: fastTouched && fastable(row) ? (fast ? 'fast' : 'normal') : undefined
+      fast: fastTouched && fastable(row) ? (fast ? 'fast' : 'normal') : undefined,
+      global: saveDefault,
+      payload: { model: row.model, provider: row.provider.slug }
     })
   }
 
@@ -259,9 +418,9 @@ export function openModelPicker(host: ModelsHost, global = false) {
               effort = levels.find(l => l.id === ev.value)?.id ?? effort
               host.changed()
             },
-            use: () => void choose(selected)
+            use: () => choose(selected)
           }}
-          onActivate={ev => void choose(ev.item)}
+          onActivate={ev => choose(ev.item)}
           onSelect={ev => {
             selected = ev.item
             host.changed()
@@ -302,7 +461,7 @@ export function openModelPicker(host: ModelsHost, global = false) {
       }
 
       if (k.name === 'enter') {
-        void choose(selected)
+        choose(selected)
 
         return true
       }
@@ -358,14 +517,12 @@ export function openModelPicker(host: ModelsHost, global = false) {
     }
   }
 
-  const cached = cachedModelOptions(host.gw, openSid)
+  const cached = cachedModelOptions(host.gw)
 
   if (cached) {
-    const info = host.session.info
-    const active = info?.model && cached.model && info.model !== cached.model
-      ? { model: info.model, provider: info.provider ?? '', providers: (cached.providers ?? []).map(p => ({ ...p, is_current: p.slug === info.provider })) }
-      : cached
-    applyOptions(active, false)
+    // The rows may come from another session or from before a switch: the current one is this session's.
+    const { model, provider } = host.session.info ?? {}
+    applyOptions({ model: model ?? '', provider: provider ?? '', providers: (cached.providers ?? []).map(p => ({ ...p, is_current: p.slug === provider })) }, false)
   }
 
   host.open(overlay)

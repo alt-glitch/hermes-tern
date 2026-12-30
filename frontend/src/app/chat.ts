@@ -24,9 +24,9 @@ import type { LinkedPrs } from '../prs/linked.js'
 import type { PrRef } from '../prs/links.js'
 import { forgetPrList } from '../prs/listFile.js'
 import type { NoticeEntry } from '../model.js'
-import { cachedModelOptions, loadCaps } from '../modelCaps.js'
+import { loadCaps } from '../modelCaps.js'
 import { openHelp } from '../overlays/help.js'
-import { modelUpdated } from '../overlays/modelSwitch.js'
+import { modelUpdated } from '../overlays/models.js'
 import type { Overlay } from '../overlays/overlay.js'
 import type { Cron } from '../processes/cron.js'
 import type { Processes } from '../processes/store.js'
@@ -144,11 +144,11 @@ export class App implements ChatPorts {
       ...s,
       changedStream: kind => this.#renders.requestStream(kind),
       checkFigures: p => this.#act.figures.afterReply(p),
-      drain: () => s.router.drain(),
+      drain: () => s.queue.drain(),
       eventLog: this.#launch.eventLog,
       gw: this.#gw,
       labels: { busy: busyLabel, preparing: preparingLabel },
-      modelUpdated: outcome => modelUpdated(this, outcome),
+      modelUpdated: r => modelUpdated(this, r),
       reportCwd: () => this.#act.reportCwd(),
       request: req => this.#act.onRequest(req),
       setCompacting: on => this.#act.setCompacting(on),
@@ -159,13 +159,8 @@ export class App implements ChatPorts {
     this.processes.poke()
     this.#frame()
     this.#surface.focus(INPUT_ID)
-    s.timers.timeout(() => {
-      const sid = this.session.ref.live
-
-      if (sid && !cachedModelOptions(this.#gw, sid)) {
-        void loadCaps(this.#gw, sid)
-      }
-    }, 1000)
+    // The model picker's first open finds its rows here; a second in, so it delays nothing of the start.
+    s.timers.timeout(() => void loadCaps(this.#gw, this.session.ref.live), 1000)
     // Keys and Tern events until the pane closes, each followed by a render; then the app quits.
     void runInput(this.#tern, {
       after: () => this.changed(),
@@ -313,11 +308,13 @@ export class App implements ChatPorts {
     return applyEffort(this, value, scope)
   }
 
-  releasePrompts(applied: boolean) {
-    if (!applied) {
-      this.stores.queue.modelRefused()
+  releasePrompts(taken: boolean) {
+    const { queue } = this.stores
+
+    if (!taken) {
+      queue.giveBack()
     }
 
-    this.stores.router.drain()
+    queue.drain()
   }
 }

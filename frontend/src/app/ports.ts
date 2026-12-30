@@ -18,7 +18,6 @@ import type { OverlayHost, Overlay } from '../overlays/overlay.js'
 import type { Cron } from '../processes/cron.js'
 import type { Processes } from '../processes/store.js'
 import type { Automation } from '../session/automation.js'
-import type { PendingModel } from '../session/state.js'
 import type { ThemeMode } from '../settings.js'
 import type { Transcript } from '../transcript/store.js'
 import type { Busy } from '../turn/activity.js'
@@ -32,7 +31,14 @@ export interface SessionView {
    * tier shows the change before the gateway's next session.info confirms it.
    */
   info: SessionInfo | null
+  /** A model picked whose request the gateway has not answered yet. */
   pendingModel?: PendingModel
+}
+
+/** The model asked for, and the gateway's answer. */
+export interface PendingModel {
+  readonly name: string
+  readonly answer: Promise<unknown>
 }
 
 /** Everything the app lends; a consumer takes `Pick<ChatPorts, …>` of it. */
@@ -63,8 +69,8 @@ export interface ChatPorts extends OverlayHost {
   setTheme(mode: ThemeMode): void
   /** Sets the reasoning effort for this session, or as config.yaml's default for every new one. */
   setEffort(value: string, scope: 'global' | 'session'): Promise<void>
-  /** The model pick stopped holding prompts: they go, or, when it did not apply, back to the composer. */
-  releasePrompts(applied: boolean): void
+  /** The model pick was answered: the prompts behind it go, or, when it was not `taken`, return to the composer. */
+  releasePrompts(taken: boolean): void
   /** Shows subagent `id` beside the chat, or in its timeline sheet. */
   openAgent(id: string): Promise<void>
   /** Opens the help sheet. */

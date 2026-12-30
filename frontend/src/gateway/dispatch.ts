@@ -7,7 +7,7 @@
 
 import type { AnyGatewayEvent, AnyGatewayEventName } from '@hermes/shared/gateway-types'
 
-import { modelOutcome } from '../wire/schemas.js'
+import { modelAnswer } from '../wire/schemas.js'
 
 import { IGNORED } from './coverage.js'
 import { agentHandlers, type AgentsCx } from './handlers/agents.js'
@@ -69,12 +69,12 @@ export function dispatcher(cx: EventCx, unknown: (type: string) => void = () => 
       return 'quiet'
     }
 
-    // The shared owner finishes deferred picks on session.updated, outside the generated event union.
+    // A model pick's outcome: an event the generated contract does not declare.
     if (String(ev.type) === 'session.updated') {
-      const update = modelOutcome.safeParse(ev.payload)
+      const { data } = modelAnswer.safeParse(ev.payload)
 
-      if (update.success && update.data.operation === 'model') {
-        cx.modelUpdated(update.data)
+      if (data?.operation === 'model') {
+        cx.modelUpdated(data)
       }
 
       return 'quiet'

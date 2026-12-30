@@ -508,13 +508,13 @@ describe('sessionHost', () => {
         }
       },
       queue: { count: () => queued },
-      router: { behind: () => {}, send: () => {} },
+      router: { route: () => {}, send: () => Promise.resolve() },
       setCompacting: () => {},
       state: {
         get ref() {
           return ref
         },
-        ticket: () => ({ isCurrent: () => true, signal: new AbortController().signal, sid: ref.live, stored: ref.stored }),
+        ticket: () => ({ isCurrent: () => true, signal: new AbortController().signal, sid: ref.live }),
         usage: null
       },
       submit: () => {},

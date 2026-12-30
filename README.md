@@ -104,7 +104,7 @@ With more than two prompts queued, the next prompt stays visible. Click **more q
 
 | Command | Does |
 | --- | --- |
-| `/model`, `/effort` | Pick a model and effort from the composer chips. Steers and redirects reach the running turn. Other messages wait in the queue above the composer until the gateway has the pick, and until Fast is set if you picked it too. Then the first one starts the turn and the rest follow your busy setting. If the switch fails they return to that chat's composer, or wait for you to reopen the chat. |
+| `/model`, `/effort` | Pick the model and the reasoning effort (also the chips on the composer). Messages you send during a switch wait for it, then go in order; if it fails, they return to the composer |
 | `/sessions` | Search and resume a session from this project, or from any folder. <kbd>→</kbd> browses the selected conversation; <kbd>Alt</kbd>+<kbd>C</kbd> copies its id |
 | `/ps` | Background processes and cron jobs |
 | `/agents` | Subagents |

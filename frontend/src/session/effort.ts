@@ -116,7 +116,7 @@ export function cycleEffort(host: Pick<ChatPorts, 'changed' | 'session' | 'setEf
 }
 
 /** `info` with its effort and wire level set to these; one that is undefined is left out. */
-export function withEffort<T extends { reasoning_effort?: string; reasoning_effort_wire?: string }>(info: T, effort: string | undefined, wire: string | undefined): T {
+function withEffort<T extends { reasoning_effort?: string; reasoning_effort_wire?: string }>(info: T, effort: string | undefined, wire: string | undefined): T {
   const out = { ...info }
 
   // In place, so the fields keep their positions.
