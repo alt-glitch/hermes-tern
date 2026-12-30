@@ -79,6 +79,8 @@ export class App implements ChatPorts {
   #view: FrameCx | undefined
   /** The last turn end the home was told this pane showed. */
   #seenEnd: object | undefined
+  /** The last prompt the home was told the user sent here. */
+  #touchedBy: object | undefined
 
   /** `launch` and `settings` are what entry.ts read once at startup; unset, each reads its default. */
   constructor(tern: Session, gw: GatewayClient, version: string, { launch = readLaunchEnv(), settings = fileSettings() }: { launch?: LaunchEnv; settings?: SettingsSource } = {}) {
@@ -211,10 +213,19 @@ export class App implements ChatPorts {
     const s = this.stores
     const last = this.transcript.entries.findLast(e => e.kind === 'turn')
 
+    const ids = [this.session.ref.live ?? '', this.session.ref.stored ?? '']
+    // A prompt the user sent is them at the keys: what the session does after it, it does on its own.
+    const prompt = this.transcript.entries.findLast(e => e.kind === 'user')
+
+    if (prompt && prompt !== this.#touchedBy) {
+      this.#touchedBy = prompt
+      s.home.touch(ids)
+    }
+
     // A reply this pane showed is seen: the home's last-look section lists only what finished unwatched.
     if (last?.end && last.end !== this.#seenEnd) {
       this.#seenEnd = last.end
-      s.home.see([this.session.ref.live ?? '', this.session.ref.stored ?? ''])
+      s.home.see(ids)
     }
 
     s.programStatus.sync({

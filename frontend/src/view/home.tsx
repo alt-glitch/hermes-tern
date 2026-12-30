@@ -1,13 +1,13 @@
 // The home briefing inside the session's opening card, before the first prompt: the date and a
-// greeting, what was worked on yesterday, the conversations that need the user, want a last look
-// or run now, the one to continue today, the notes, and the recent chats. A layout switch at the
+// greeting, what ran on its own while nobody watched (with Catch me up), what was worked on
+// yesterday, the conversations that need the user, want a last look or run now, the one to continue today, the notes, and the recent chats. A layout switch at the
 // top picks the whole daily note, only the one thing to do next, or only the greeting (the
 // composer under the card asks). A click on a row resumes that conversation in this pane.
 
 import type { JSX } from '@stencil-hq/tern'
 
 import type { HomeActions, HomeCx } from '../home/cx.js'
-import { type BucketId, type HomeMode, type HomeRow, whenLabel } from '../home/model.js'
+import { type AwayRow, type BucketId, durationLabel, type HomeMode, type HomeRow, whenLabel } from '../home/model.js'
 
 /** Rows a section shows folded. */
 const FOLDED = 3
@@ -24,8 +24,12 @@ const SECTION: Record<BucketId, { label: string; icon: 'activity' | 'bell' | 'ey
   working: { icon: 'activity', label: 'Working' }
 }
 
-const FOCUS_WHY: Record<BucketId | 'continue', string> = {
+/** Runs the away card names; the catch-up reads up to a dozen. */
+const AWAY_SHOWN = 5
+
+const FOCUS_WHY: Record<BucketId | 'away' | 'continue', string> = {
   attention: 'It asked you something',
+  away: 'It worked on its own while you were away',
   continue: 'Pick up where you left off',
   review: 'It finished while you were away',
   working: 'It is working now'
@@ -73,6 +77,57 @@ function sectionNode(cx: HomeCx, id: BucketId, rows: readonly HomeRow[]): JSX.El
   )
 }
 
+/** A run's facts: how long it worked unwatched, and how it stands. */
+function awayValue(r: AwayRow): string {
+  return r.running ? `running · ${durationLabel(r.worked)}` : `${durationLabel(r.worked)} · ${r.asked ? 'asked you' : 'done'}`
+}
+
+/** What worked an hour or more while nobody watched, and the button that catches the user up on it. */
+function awayNode(cx: HomeCx): JSX.Element | null {
+  const runs = cx.brief.away
+
+  if (!runs.length) {
+    return null
+  }
+
+  const total = runs.reduce((sum, r) => sum + r.worked, 0)
+
+  return (
+    <col gap="xs" key="away" role="hermes.home.away">
+      <row align="center" gap="sm" key="head">
+        <icon key="ic" name="moon" />
+        <col gap="none" grow={1} key="what" min={{ w: 0 }}>
+          <text key="label" spans={[{ s: 'strong', t: 'While you were away' }]} wrap="none" />
+          <text
+            key="sum"
+            role="hermes.home.sub"
+            spans={[{ s: 'dim', t: `${runs.length} ${runs.length === 1 ? 'run' : 'runs'} worked ${durationLabel(total)} on ${runs.length === 1 ? 'its' : 'their'} own` }]}
+            truncate="end"
+          />
+        </col>
+        <button icon="sparkle" key="catch" onClick={() => cx.on.catchUp()} size="sm" text="Catch me up" title="Read these runs and brief me here" variant="primary" />
+      </row>
+      <list key="rows" role="hermes.home.rows">
+        {runs.slice(0, AWAY_SHOWN).map(r => (
+          <item
+            detail={r.place ? [{ s: 'dim', t: r.place }] : []}
+            icon={r.asked ? 'bell' : r.running ? 'activity' : 'check'}
+            key={`r-${r.id}`}
+            label={r.title}
+            onClick={() => cx.on.open(r.id)}
+            role="hermes.home.row"
+            title={`Open “${r.title}”`}
+            value={[{ s: 'dim mono', t: awayValue(r) }]}
+          />
+        ))}
+      </list>
+      {runs.length > AWAY_SHOWN ? (
+        <text key="more" role="hermes.home.more" spans={[{ s: 'dim', t: `and ${runs.length - AWAY_SHOWN} more, in the catch-up too` }]} wrap="none" />
+      ) : null}
+    </col>
+  )
+}
+
 function caughtUp(cx: HomeCx, key: string): JSX.Element {
   const words = cx.state === 'loading' ? 'Reading your conversations…' : cx.state === 'error' ? 'Could not read your conversations.' : 'You’re all caught up.'
 
@@ -86,6 +141,11 @@ function caughtUp(cx: HomeCx, key: string): JSX.Element {
 
 function focusNode(cx: HomeCx): JSX.Element {
   const f = cx.brief.focus
+
+  // The one thing is the catch-up itself: the card with its button, not one of its runs.
+  if (f?.why === 'away') {
+    return awayNode(cx) ?? caughtUp(cx, 'none')
+  }
 
   return (
     <col gap="xs" key="s-focus" role="hermes.home.section">
@@ -113,7 +173,9 @@ function todayNode(cx: HomeCx): JSX.Element {
         <text key="head" role="hermes.home.heading" spans={[{ s: 'strong', t: 'Today' }]} wrap="none" />
         <text key="title" spans={[{ s: next ? '' : 'muted', t: next ? next.title : 'Start a new conversation below.' }]} truncate="end" />
       </col>
-      {next ? <button icon="arrow-right" key="go" onClick={() => cx.on.open(next.id)} size="sm" text="Continue" variant="primary" /> : null}
+      {next ? (
+        <button icon="arrow-right" key="go" onClick={() => cx.on.open(next.id)} size="sm" text="Continue" variant={cx.brief.away.length ? 'default' : 'primary'} />
+      ) : null}
     </row>
   )
 }
@@ -215,8 +277,10 @@ function homeParts(cx: HomeCx, version: string): [JSX.Element[], JSX.Element[]] 
   const below: (JSX.Element | null)[] = []
 
   if (cx.mode === 'daily') {
-    below.push(yesterdayNode(cx))
-    below.push(...(cx.brief.sections.length ? cx.brief.sections.map(s => sectionNode(cx, s.id, s.rows)) : [caughtUp(cx, 'caught-up')]))
+    below.push(awayNode(cx), yesterdayNode(cx))
+    below.push(
+      ...(cx.brief.sections.length ? cx.brief.sections.map(s => sectionNode(cx, s.id, s.rows)) : cx.brief.away.length ? [] : [caughtUp(cx, 'caught-up')])
+    )
     below.push(todayNode(cx), notesNode(cx))
 
     if (cx.brief.recent.length) {

@@ -296,7 +296,7 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
     })
   })
   const welcome: WelcomeContext = { version: version && version !== 'unknown' ? `v${version}` : '' }
-  const homeWiring = { changed, composer, home, notice: (text: string, tone?: NoticeEntry['tone']) => chat.notice(text, tone), resume: (id: StoredSessionId) => chat.resume(id) }
+  const homeWiring = { changed, composer, home, notice: (text: string, tone?: NoticeEntry['tone']) => chat.notice(text, tone), resume: (id: StoredSessionId) => chat.resume(id), submit: (text: string) => act().submit(text) }
   /** The home as each frame draws it (app/frame.ts), with its controls bound once. */
   const homeAt = homeView(homeWiring, homeActions(homeWiring))
   /** The run status Tern shows on the pane and notifies about (OSC 7501), read after every frame. */

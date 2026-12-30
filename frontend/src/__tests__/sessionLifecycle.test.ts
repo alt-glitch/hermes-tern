@@ -156,7 +156,7 @@ function recordingHost() {
     forgetStatusNote: rec('forgetStatusNote'),
     home: {
       refresh: async () => void log.push('home.refresh'),
-      see: ids => void log.push(`home.see ${ids.filter(Boolean).join(' ')}`)
+      touch: ids => void log.push(`home.touch ${ids.filter(Boolean).join(' ')}`)
     },
     imageLanded: rec('imageLanded'),
     markPane: id => void log.push(`markPane ${id}`),
@@ -239,8 +239,8 @@ describe('adoptSteps', () => {
       'transcript.inflight',
       // A connect card the session still waits on, on its running call.
       'connect.restore',
-      // Both sessions are seen now; the fake's transcript holds no prompt, so the home reads its list.
-      'home.see a sa b sb',
+      // The user switched: both sessions are acted in now; the fake's transcript holds no prompt, so the home reads its list.
+      'home.touch a sa b sb',
       'home.refresh',
       'changed'
     ])

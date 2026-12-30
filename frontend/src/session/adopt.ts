@@ -58,7 +58,7 @@ export interface AdoptHost {
   readonly agents: Pick<Agents, 'adopt' | 'scan'>
   readonly automation: Pick<Automation, 'adopt'>
   readonly connect: Pick<ConnectWatcher, 'restore' | 'watch'>
-  readonly home: Pick<HomeStore, 'refresh' | 'see'>
+  readonly home: Pick<HomeStore, 'refresh' | 'touch'>
   readonly media: Pick<Media, 'showAll'>
   readonly notices: Pick<NoticeStrip, 'reset'>
   readonly processes: Pick<Processes, 'poke'>
@@ -184,10 +184,10 @@ export function adoptSteps(host: AdoptHost): readonly Adoptable[] {
     // rows: a row the history lacks is added to the running turn).
     { adopt: ({ r, ref }) => host.connect.restore(r.pending_connection, ref.live) },
     {
-      // The session left and the one shown now are seen up to now (home/: a last look lists only
-      // what changed unwatched). A new session shows the home: its list is read afresh.
+      // The user switched: the session left and the one shown now are seen and acted in up to now
+      // (home/: what runs after that ran on its own). A new session shows the home: its list is read afresh.
       adopt: ({ previous, ref }) => {
-        host.home.see([previous.live ?? '', previous.stored ?? '', ref.live, ref.stored ?? ''])
+        host.home.touch([previous.live ?? '', previous.stored ?? '', ref.live, ref.stored ?? ''])
 
         if (isFresh(transcript.entries)) {
           void host.home.refresh()

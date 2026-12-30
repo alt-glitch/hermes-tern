@@ -16,6 +16,8 @@ export interface HomeActions {
   dropNote(id: string): void
   /** Keeps the composer's draft as a note. */
   saveDraft(): void
+  /** Sends the catch-up prompt for what ran while nobody watched, here. */
+  catchUp(): void
 }
 
 /** What the home draws from. */

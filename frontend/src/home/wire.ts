@@ -1,10 +1,12 @@
 // The home's controls over the app, and the HomeCx a frame draws: a click on a row resumes that
-// conversation here, a note goes into the composer or out of the file, the draft becomes a note.
+// conversation here, a note goes into the composer or out of the file, the draft becomes a note,
+// and Catch me up sends the catch-up prompt for the runs nobody watched.
 
 import type { Composer } from '../draft/composer.js'
 import { errorText } from '../core/errors.js'
 import { storedSessionId, type StoredSessionId } from '../core/ids.js'
 import type { NoticeEntry } from '../model.js'
+import { catchUpPrompt } from './catchup.js'
 import type { HomeActions, HomeCx } from './cx.js'
 import type { HomeStore } from './store.js'
 
@@ -14,12 +16,29 @@ export interface HomeWiring {
   readonly composer: Pick<Composer, 'set' | 'text'>
   resume(id: StoredSessionId): Promise<void>
   notice(text: string, tone?: NoticeEntry['tone']): void
+  /** Sends `text` as the user's prompt in this pane. */
+  submit(text: string): void
   changed(): void
+  now?(): number
 }
+
+/** The most runs one catch-up names: the newest. */
+const CATCH_UP_MAX = 12
 
 /** The home's controls. */
 export function homeActions(w: HomeWiring): HomeActions {
   return {
+    catchUp: () => {
+      const runs = w.home.briefing(w.now?.() ?? Date.now()).away.slice(0, CATCH_UP_MAX)
+
+      if (!runs.length) {
+        return
+      }
+
+      w.submit(catchUpPrompt(runs))
+      // Caught up: they leave the list, until they work on unwatched again.
+      w.home.touch(runs.flatMap(r => [r.id, r.conversation]))
+    },
     dropNote: id => {
       w.home.dropNote(id)
     },

@@ -1098,12 +1098,22 @@ export const STYLES = css`
     color: var(--t3);
   }
 
+  [data-role='hermes.home.away'],
   [data-role='hermes.home.today'],
   [data-role='hermes.home.notes'] {
     padding: 10px 12px !important;
     border-radius: 12px;
     background: var(--card);
     box-shadow: inset 0 0 0 1px var(--l1);
+  }
+
+  /* The catch-up leads the morning: an accent ring, not a louder face. */
+  [data-role='hermes.home.away'] {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+
+  [data-role='hermes.home.sub'] {
+    font-size: 12.5px !important;
   }
 
   [data-role='hermes.home.note'] {

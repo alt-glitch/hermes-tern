@@ -1,5 +1,5 @@
 // The home briefing's state: the sessions it lists (read from the gateway while the home shows,
-// once a minute), and what home.json keeps (the layout, the notes, the seen times). Each change
+// once a minute), and what home.json keeps (the layout, the notes, the seen and touched times). Each change
 // bumps `rev`, which the frame's memo compares, and asks for a render.
 
 import { randomUUID } from 'node:crypto'
@@ -46,7 +46,7 @@ export class HomeStore {
   #saved: HomeFile
   #reading = false
   #retries = 0
-  #memo: { rows: readonly ListedSession[]; seen: HomeFile['seen']; key: string; value: Briefing } | undefined
+  #memo: { rows: readonly ListedSession[]; saved: HomeFile; key: string; value: Briefing } | undefined
 
   constructor(ports: HomePorts) {
     this.#ports = ports
@@ -65,18 +65,18 @@ export class HomeStore {
     return this.#saved.notes
   }
 
-  /** The briefing at `now`, recomputed only when the rows, the seen times, the open session or the minute changed. */
+  /** The briefing at `now`, recomputed only when the rows, the file, the open session or the minute changed. */
   briefing(now: number): Briefing {
     const current = this.#ports.current()
     const key = `${Math.floor(now / REFRESH_MS)}\n${current.join('\n')}`
     const memo = this.#memo
 
-    if (memo && memo.rows === this.rows && memo.seen === this.#saved.seen && memo.key === key) {
+    if (memo && memo.rows === this.rows && memo.saved === this.#saved && memo.key === key) {
       return memo.value
     }
 
-    const value = briefing(this.rows, this.#saved.seen, now, current)
-    this.#memo = { key, rows: this.rows, seen: this.#saved.seen, value }
+    const value = briefing(this.rows, { seen: this.#saved.seen, touched: this.#saved.touched }, now, current)
+    this.#memo = { key, rows: this.rows, saved: this.#saved, value }
 
     return value
   }
@@ -118,6 +118,21 @@ export class HomeStore {
 
     const at = this.#now()
     this.#write(h => ({ ...h, seen: { ...h.seen, ...Object.fromEntries(known.map(id => [id, at])) } }))
+  }
+
+  /**
+   * The user acts in session `ids` now (sends a prompt, switches to it, catches up on it): it is
+   * seen, and whatever it does after this ran on its own.
+   */
+  touch(ids: readonly string[]) {
+    const known = ids.filter(Boolean)
+
+    if (!known.length) {
+      return
+    }
+
+    const times = Object.fromEntries(known.map(id => [id, this.#now()]))
+    this.#write(h => ({ ...h, seen: { ...h.seen, ...times }, touched: { ...h.touched, ...times } }))
   }
 
   toggle(section: BucketId) {

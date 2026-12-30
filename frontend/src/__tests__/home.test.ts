@@ -9,7 +9,8 @@ import { localCommand, type CommandHost } from '../commands/local.js'
 import { entryId } from '../core/ids.js'
 import type { HomeCx } from '../home/cx.js'
 import { homeOf, readHome, updateHome } from '../home/file.js'
-import { asksUser, briefing, isFresh, whenLabel } from '../home/model.js'
+import { catchUpPrompt } from '../home/catchup.js'
+import { asksUser, briefing, durationLabel, isFresh, unattendedFor, whenLabel } from '../home/model.js'
 import { HomeStore } from '../home/store.js'
 import { homeActions, homeView } from '../home/wire.js'
 import type { ListedSession } from '../hermes/sessionList.js'
@@ -46,10 +47,14 @@ function row(id: string, over: Partial<ListedSession> = {}): ListedSession {
 
 const ids = (rows: readonly { id: string }[]) => rows.map(r => r.id)
 
+/** The briefing over seen times and the times the user acted in each session. */
+const brief = (rows: ListedSession[], seen: Record<string, number> = {}, now = NOW, current: string[] = [], touched: Record<string, number> = {}) =>
+  briefing(rows, { seen, touched }, now, current)
+
 describe('the briefing', () => {
   it('sorts each conversation into one section by what it waits on', () => {
     const seen = { asked: NOW - 3 * HOUR, done: NOW - 3 * HOUR, old: NOW }
-    const b = briefing(
+    const b = brief(
       [
         row('asked', { lastReply: 'Should I merge it?' }),
         row('done'),
@@ -73,7 +78,7 @@ describe('the briefing', () => {
   })
 
   it('never lists the open session, empty ones, or old unseen activity', () => {
-    const b = briefing(
+    const b = brief(
       [row('open'), row('empty', { messages: 0 }), row('stale', { lastActive: NOW - 5 * 24 * HOUR, lastReply: 'Ok?' })],
       { stale: NOW - 6 * 24 * HOUR },
       NOW,
@@ -87,14 +92,14 @@ describe('the briefing', () => {
   })
 
   it('matches a seen time under either of a row’s ids', () => {
-    const b = briefing([row('live-1', { conversation: 'stored-1' })], { 'stored-1': NOW }, NOW)
+    const b = brief([row('live-1', { conversation: 'stored-1' })], { 'stored-1': NOW }, NOW)
 
     expect(b.sections).toEqual([])
   })
 
   it('names yesterday’s two newest and keeps the one to continue out of the recent list', () => {
     const yesterday = new Date(2026, 11, 29, 15).getTime()
-    const b = briefing(
+    const b = brief(
       [row('y1', { lastActive: yesterday }), row('y2', { lastActive: yesterday - HOUR }), row('y3', { lastActive: yesterday - 2 * HOUR }), row('t1')],
       {},
       NOW
@@ -106,7 +111,7 @@ describe('the briefing', () => {
   })
 
   it('shows the folder a chat ran in, but no place for the home folder', () => {
-    const b = briefing([row('a'), row('h', { cwd: homedir(), lastActive: NOW - 2 * HOUR, workspace: homedir() })], {}, NOW)
+    const b = brief([row('a'), row('h', { cwd: homedir(), lastActive: NOW - 2 * HOUR, workspace: homedir() })], {}, NOW)
 
     expect(b.next?.place).toBe('app')
     expect(b.recent.map(r => r.place)).toEqual([''])
@@ -126,6 +131,57 @@ describe('the briefing', () => {
   })
 })
 
+describe('runs to catch up on', () => {
+  it('counts an hour or more of work since the user last acted in it, and only last night’s', () => {
+    const overnight = row('night', { lastActive: NOW - 3 * HOUR, startedAt: NOW - 9 * HOUR })
+
+    // Prompted 8h ago, worked until 3h ago: 5h on its own.
+    expect(unattendedFor(overnight, NOW - 8 * HOUR, NOW)).toBe(5 * HOUR)
+    // Prompted 3.5h ago: half an hour is not a run to catch up on.
+    expect(unattendedFor(overnight, NOW - 3.5 * HOUR, NOW)).toBeUndefined()
+    // Never acted in here: it may have been watched elsewhere, so it does not count...
+    expect(unattendedFor(overnight, undefined, NOW)).toBeUndefined()
+    // ...but a cron job runs on its own from its start.
+    expect(unattendedFor(row('cron', { lastActive: NOW - 3 * HOUR, source: 'cron', startedAt: NOW - 5 * HOUR }), undefined, NOW)).toBe(2 * HOUR)
+    // Still running: counted to now.
+    expect(unattendedFor(row('run', { running: true, startedAt: NOW - 4 * HOUR }), NOW - 2 * HOUR, NOW)).toBe(2 * HOUR)
+    // Last week's is not.
+    expect(unattendedFor(row('old', { lastActive: NOW - 30 * HOUR, startedAt: NOW - 40 * HOUR }), NOW - 40 * HOUR, NOW)).toBeUndefined()
+  })
+
+  it('lists them apart from the other sections and puts the catch-up first unless something asks', () => {
+    const away = row('night', { conversation: 'stored-night', lastReply: 'Merged.', startedAt: NOW - 9 * HOUR })
+    const touched = { 'stored-night': NOW - 8 * HOUR }
+    const b = brief([away, row('run', { running: true })], { run: NOW - 10 * 60_000 }, NOW, [], touched)
+
+    expect(b.away).toMatchObject([{ asked: false, conversation: 'stored-night', id: 'night', worked: 7 * HOUR }])
+    expect(b.sections.map(s => s.id)).toEqual(['working'])
+    expect(b.focus).toMatchObject({ id: 'night', why: 'away' })
+
+    const asking = brief([away, row('q', { lastReply: 'Ship it?' })], { q: NOW - 3 * HOUR }, NOW, [], touched)
+    expect(asking.focus).toMatchObject({ id: 'q', why: 'attention' })
+  })
+
+  it('asks for the brief in pstack’s shape, naming each run by its stored id', () => {
+    const night = row('night', { conversation: 'stored-night', lastReply: 'Retry?', source: 'cron', startedAt: NOW - 9 * HOUR, title: 'Nightly e2e' })
+    const prompt = catchUpPrompt([must(brief([night]).away[0])])
+
+    expect(prompt).toContain('1. "Nightly e2e" (session_id stored-night) in app: worked 8h, last active')
+    expect(prompt).toContain('its last reply asked me something')
+    expect(prompt).toContain('session_search')
+    expect(prompt).toContain('change nothing')
+    for (const part of ['**Capsule**', '**Threads**', '`[open PR #N]`', '**Problems**', '**Next move**']) {
+      expect(prompt).toContain(part)
+    }
+  })
+
+  it('labels a run’s length', () => {
+    expect(durationLabel(45 * 60_000)).toBe('45m')
+    expect(durationLabel(2 * HOUR)).toBe('2h')
+    expect(durationLabel(3 * HOUR + 20 * 60_000)).toBe('3h 20m')
+  })
+})
+
 describe('home.json', () => {
   let dir = ''
   afterEach(() => {
@@ -135,12 +191,13 @@ describe('home.json', () => {
   })
 
   it('reads every part of the wrong shape as its default', () => {
-    expect(homeOf({ mode: 'wide', notes: [{ id: 1 }, { id: 'n', text: 'hi' }], seen: { a: 'x', b: 2 } })).toEqual({
+    expect(homeOf({ mode: 'wide', notes: [{ id: 1 }, { id: 'n', text: 'hi' }], seen: { a: 'x', b: 2 }, touched: [3] })).toEqual({
       mode: 'daily',
       notes: [{ at: 0, id: 'n', text: 'hi' }],
-      seen: { b: 2 }
+      seen: { b: 2 },
+      touched: {}
     })
-    expect(homeOf('nope')).toEqual({ mode: 'daily', notes: [], seen: {} })
+    expect(homeOf('nope')).toEqual({ mode: 'daily', notes: [], seen: {}, touched: {} })
   })
 
   it('merges a change into what another pane wrote, and keeps the newest seen times', () => {
@@ -177,7 +234,7 @@ describe('the home store and its controls', () => {
     dir = mkdtempSync(join(tmpdir(), 'home-test-'))
     const { changed, home } = store(dir)
     const composer = { set: vi.fn((t: string) => (composer.text = t)), text: '  ' }
-    const w = { changed, composer, home, notice: vi.fn(), resume: vi.fn(async () => undefined) }
+    const w = { changed, composer, home, notice: vi.fn(), resume: vi.fn(async () => undefined), submit: vi.fn() }
     const on = homeActions(w)
 
     on.saveDraft()
@@ -201,6 +258,17 @@ describe('the home store and its controls', () => {
     const rev = home.rev
     composer.text = 'x'
     expect(homeView(w, on)(NOW).rev).toBe(rev * 2 + 1)
+
+    // Nothing ran away: Catch me up sends nothing.
+    on.catchUp()
+    expect(w.submit).not.toHaveBeenCalled()
+
+    // One did: the prompt goes, and the run is seen (it leaves the list).
+    home.rows = [row('night', { conversation: 'stored-night', source: 'cron', startedAt: NOW - 9 * HOUR })]
+    expect(home.briefing(NOW).away).toHaveLength(1)
+    on.catchUp()
+    expect(w.submit).toHaveBeenCalledWith(expect.stringContaining('session_id stored-night'))
+    expect(home.briefing(NOW).away).toEqual([])
     home.dispose()
   })
 
@@ -236,13 +304,13 @@ function cx(over: Partial<HomeCx> = {}): HomeCx {
   const seen = { a: NOW - 3 * HOUR }
 
   return {
-    brief: briefing(rows, seen, NOW),
+    brief: brief(rows, seen, NOW),
     draft: false,
     expanded: new Set(),
     mode: 'daily',
     notes: [{ at: NOW, id: 'n1', text: 'a note' }],
     now: NOW,
-    on: { dropNote: vi.fn(), open: vi.fn(), saveDraft: vi.fn(), setMode: vi.fn(), toggle: vi.fn(), useNote: vi.fn() },
+    on: { catchUp: vi.fn(), dropNote: vi.fn(), open: vi.fn(), saveDraft: vi.fn(), setMode: vi.fn(), toggle: vi.fn(), useNote: vi.fn() },
     rev: 1,
     state: 'ready',
     ...over
@@ -273,6 +341,21 @@ describe('the home view', () => {
 
     expect(texts(must(above))).toEqual(expect.arrayContaining(['Hey there,', 'welcome back.']))
     expect(words).toEqual(expect.arrayContaining(['Needs you', 'Working', 'Today', 'Notes', 'a note', 'Recent chats']))
+  })
+
+  it('leads with the catch-up card, its button sending the catch-up, also as the one thing', () => {
+    const away = brief([row('night', { source: 'cron', startedAt: NOW - 9 * HOUR, title: 'Nightly e2e' })])
+    const daily = cx({ brief: away })
+    const [, below] = homeNodes(daily).map(tree)
+    const card = must(must(below).c?.[0])
+
+    expect(card.p?.['role']).toBe('hermes.home.away')
+    expect(texts(card)).toEqual(expect.arrayContaining(['While you were away', '1 run worked 8h on its own', 'Catch me up', 'Nightly e2e']))
+    expect(JSON.stringify(card)).toContain('8h · done')
+    expect(texts(must(below))).not.toContain('You’re all caught up.')
+
+    const [, one] = homeNodes(cx({ brief: away, mode: 'focus' })).map(tree)
+    expect(must(one).c?.[0]?.p?.['role']).toBe('hermes.home.away')
   })
 
   it('keeps only the one thing in focus, and only the greeting when asking first', () => {
