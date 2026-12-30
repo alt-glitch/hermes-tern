@@ -34,7 +34,7 @@ import type { SessionTitle } from './title.js'
  * shared gateway's subscription, and the state of a turn a resumed session may be in.
  */
 export type Snapshot = Pick<AdaptedSnapshot, 'session_id'> &
-  Partial<Pick<AdaptedSnapshot, 'messages' | 'subscription_id'>> &
+  Partial<Pick<AdaptedSnapshot, 'messages' | 'open_requests' | 'prompts' | 'subscription_id'>> &
   Partial<Pick<SessionResumeResult, 'inflight' | 'pending_connection' | 'running' | 'status' | 'stored_session_id' | 'turn_started_at'>> & {
     info?: SessionInfo
   }
@@ -112,9 +112,13 @@ export function adoptSteps(host: AdoptHost): readonly Adoptable[] {
         transcript.reset({ session: other ? 'other' : 'same', usage: r.info?.usage ?? undefined })
 
         if (other) {
-          // The last session's approvals and questions are not this one's (a resume hydrates its own after).
-          host.sheets.dropAll()
           state.busyMode = 'queue'
+        }
+
+        if (durable(ref) !== durable(previous)) {
+          // Another conversation: its approvals and questions are not this one's. A reattach keeps
+          // them (a lost connection leaves no live id, so `other` cannot tell), and the resume sorts them.
+          host.sheets.dropAll()
         }
       }
     },

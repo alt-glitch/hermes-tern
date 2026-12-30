@@ -209,8 +209,8 @@ describe('adoptSteps', () => {
       'ref b',
       // Another session: the transcript starts over at once, and the last one's sheets and busy-input mode go.
       'transcript.reset other',
-      'sheets.dropAll',
       'busyMode queue',
+      'sheets.dropAll',
       'readBusyMode',
       'queue.reset',
       'showThoughts b',
@@ -286,7 +286,7 @@ function lifecycle() {
       launch: { create: {}, paneCwd: '', restored: false, resume: '', sessionCwd: '' },
       rename: () => Promise.resolve(),
       request: req => void log.push(`request ${req.id}`),
-      sheets: { dropShared: () => undefined },
+      sheets: { keepOnly: () => [] },
       shownElsewhere: () => Promise.resolve(false),
       state,
       transcript: new Transcript()

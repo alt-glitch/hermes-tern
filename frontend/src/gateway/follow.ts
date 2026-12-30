@@ -24,7 +24,7 @@ export type FollowCx = EventCx & {
   readonly reconnect: Pick<Reconnect, 'lost'>
   readonly life: Pick<SessionLifecycle, 'follow' | 'lost'>
   readonly queue: Pick<PromptQueue, 'giveBack'>
-  readonly sheets: Pick<PromptSheets, 'dropAll'>
+  readonly sheets: Pick<PromptSheets, 'disconnect'>
   readonly transcript: Pick<Transcript, 'interrupt'>
   /** The development tap's file (HERMES_TERN_EVENT_LOG); empty for none. */
   readonly eventLog: string
@@ -82,8 +82,8 @@ export function followGateway(gw: Pick<GatewayClient, 'attached' | 'drain' | 'on
     cx.activity.endBusy()
     // The next session may be another chat: what was entered for this one must not go there.
     cx.queue.giveBack()
-    // Nothing can answer the sheets either; the reattach re-opens the questions still pending.
-    cx.sheets.dropAll()
+    // Nothing can answer the sheets either: they wait, and the reattach says which still can be answered.
+    cx.sheets.disconnect()
     cx.transcript.interrupt()
     cx.changed()
   })

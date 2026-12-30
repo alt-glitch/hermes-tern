@@ -134,7 +134,7 @@ describe('a shared clarify card finds its place in the running call', () => {
       gw: stub({ request: vi.fn() }),
       life: { unhold: () => false },
       request: req => void requests.push(req),
-      sheets: { drop: () => undefined, dropByApproval: () => undefined, shows: () => false },
+      sheets: { drop: () => undefined, dropByApproval: () => [] },
       transcript: { lastCall: match => (running && match(running) ? running : undefined), notice: () => undefined }
     }
 

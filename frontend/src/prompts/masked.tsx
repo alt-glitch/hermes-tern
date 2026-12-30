@@ -4,10 +4,10 @@
 import type { ValueResult } from '@hermes/shared/gateway-events'
 
 import { Composer } from '../draft/composer.js'
-import type { Overlay, OverlayHost } from '../overlays/overlay.js'
+import type { OverlayHost } from '../overlays/overlay.js'
 import { actionsRow } from '../view/ui/button.js'
 
-import { answerWith, isCtrlC, type Sending, sendingLine } from './ask.js'
+import { Answering, isCtrlC, type PromptSheet } from './ask.js'
 import { maskedOffset, maskOf, unmaskEdit } from './mask.js'
 import type { MaskedPrompt } from './parse.js'
 import { promptKey } from './sheets.js'
@@ -19,7 +19,7 @@ interface Field {
   value: Composer
 }
 
-export function maskedOverlay(host: OverlayHost, prompt: MaskedPrompt): Overlay {
+export function maskedOverlay(host: OverlayHost, prompt: MaskedPrompt): PromptSheet {
   const { method, req, site } = prompt
   const key = promptKey(req.id)
   const login = method === 'vault.save_login'
@@ -54,17 +54,17 @@ export function maskedOverlay(host: OverlayHost, prompt: MaskedPrompt): Overlay 
         ? [prompt.hint, 'typed into the page only · never shown to the model'].filter(Boolean).join(' · ')
         : ''
 
-  const sending: Sending = { busy: false, error: '' }
+  const answer = new Answering(req, host, () => host.close(overlay))
 
   // `''` is the contract's "skipped / declined"; after a refused answer, cancel closes the sheet unanswered.
   const finish = (cancel: boolean) => {
     const [first, second] = fields
 
-    if (cancel && sending.error) {
+    if (cancel && answer.stuck) {
       return host.close(overlay)
     }
 
-    answerWith(host, overlay, req, sending, {
+    answer.give({
       value: cancel
         ? ''
         : login
@@ -73,7 +73,8 @@ export function maskedOverlay(host: OverlayHost, prompt: MaskedPrompt): Overlay 
     } satisfies ValueResult)
   }
 
-  const overlay: Overlay = {
+  const overlay: PromptSheet = {
+    answer,
     key,
     modal: true,
     cancel: () => finish(true),
@@ -110,7 +111,7 @@ export function maskedOverlay(host: OverlayHost, prompt: MaskedPrompt): Overlay 
               text={f.masked ? maskOf(f.value.text) : f.value.text}
             />
           ))}
-          {sendingLine(sending)}
+          {answer.line()}
           {actionsRow([
             { hint: 'escape', key: 'cancel', keys: ['escape'], label: 'Cancel', onClick: () => finish(true) },
             {
