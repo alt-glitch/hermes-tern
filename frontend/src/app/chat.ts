@@ -26,6 +26,7 @@ import { forgetPrList } from '../prs/listFile.js'
 import type { NoticeEntry } from '../model.js'
 import { cachedModelOptions, loadCaps } from '../modelCaps.js'
 import { openHelp } from '../overlays/help.js'
+import { modelUpdated } from '../overlays/modelSwitch.js'
 import type { Overlay } from '../overlays/overlay.js'
 import type { Cron } from '../processes/cron.js'
 import type { Processes } from '../processes/store.js'
@@ -143,10 +144,11 @@ export class App implements ChatPorts {
       ...s,
       changedStream: kind => this.#renders.requestStream(kind),
       checkFigures: p => this.#act.figures.afterReply(p),
-      drain: () => s.queue.drain(),
+      drain: () => s.router.drain(),
       eventLog: this.#launch.eventLog,
       gw: this.#gw,
       labels: { busy: busyLabel, preparing: preparingLabel },
+      modelUpdated: outcome => modelUpdated(this, outcome),
       reportCwd: () => this.#act.reportCwd(),
       request: req => this.#act.onRequest(req),
       setCompacting: on => this.#act.setCompacting(on),
@@ -309,5 +311,13 @@ export class App implements ChatPorts {
 
   setEffort(value: string, scope: 'global' | 'session'): Promise<void> {
     return applyEffort(this, value, scope)
+  }
+
+  releasePrompts(applied: boolean) {
+    if (!applied) {
+      this.stores.queue.modelRefused()
+    }
+
+    this.stores.router.drain()
   }
 }

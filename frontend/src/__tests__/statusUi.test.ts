@@ -213,46 +213,6 @@ describe('App: fast mode', () => {
     expect(sent('session.mutate')[0]).toMatchObject({ operation: 'model', payload: { model: 'b', provider: 'p' } })
   })
 
-  it('closes on Enter, shows the pending model and sends only after the model, effort and Fast land', async () => {
-    const model = Promise.withResolvers<unknown>()
-    const effort = Promise.withResolvers<unknown>()
-    const fast = Promise.withResolvers<unknown>()
-    const { app, dock, press, sent } = setup({
-      'config.set': () => fast.promise,
-      'model.options': () => ({
-        model: 'old',
-        providers: [{ capabilities: { next: { fast: true, reasoning: true } }, models: ['old', 'next'], name: 'P', slug: 'p' }]
-      }),
-      'session.mutate': p => p['operation'] === 'model' ? model.promise : effort.promise,
-      'session.resume': () => ({ execution_generation: 1, revision: 1 })
-    })
-    given.info(app, { model: 'old', reasoning_effort: 'medium' })
-    openModelPicker(app)
-    await settle()
-    await press(key('down'))
-    await press(key('e', { ctrl: true }))
-    await press(key('f', { ctrl: true }))
-    await press(key('enter'))
-    expect(app.overlays).toHaveLength(0)
-    expect(await dock()).toContain('next · pending')
-    await press(key('x', { text: 'x' }))
-    await press(key('enter'))
-    expect(sent('session.mutate')).toMatchObject([{ operation: 'model', payload: { model: 'next', provider: 'p' } }])
-    expect(sent('prompt.submit')).toEqual([])
-    model.resolve({ model: 'next' })
-    await settle()
-    expect(sent('session.mutate')[1]).toMatchObject({ operation: 'reasoning', payload: { effort: 'high' } })
-    expect(sent('config.set')).toEqual([])
-    effort.resolve({})
-    await settle()
-    expect(sent('config.set')).toMatchObject([{ key: 'fast', value: 'fast' }])
-    expect(sent('prompt.submit')).toEqual([])
-    fast.resolve({ value: 'fast' })
-    await settle()
-    expect(sent('prompt.submit')).toMatchObject([{ session_id: 's1', text: 'x' }])
-    expect(await dock()).not.toContain('pending')
-  })
-
   it('keeps a refused switch and its waiting prompt off the old route', async () => {
     const reply = Promise.withResolvers<unknown>()
     const { app, dock, press, sent } = setup({

@@ -21,6 +21,7 @@ import type { Overlay } from '../overlays/overlay.js'
 import { prsPill } from '../prs/open.js'
 import { isRunning, type Processes, processTone } from '../processes/store.js'
 import type { Automation } from '../session/automation.js'
+import type { PendingModel } from '../session/state.js'
 import { fastTier } from '../session/fast.js'
 import type { SessionTitle } from '../session/title.js'
 import type { Transcript } from '../transcript/store.js'
@@ -34,7 +35,7 @@ export const PLACEHOLDER = 'Ask Hermes — / commands · @ files'
 
 /** What the dock reads, each part a narrow view of the store that owns it. */
 export interface DockSources {
-  readonly session: { readonly pendingModel?: { readonly model: string }; readonly ref: Pick<SessionIds, 'live'>; readonly info: SessionInfo | null; readonly usage: Usage | null }
+  readonly session: { readonly pendingModel?: Pick<PendingModel, 'target'>; readonly ref: Pick<SessionIds, 'live'>; readonly info: SessionInfo | null; readonly usage: Usage | null }
   readonly activity: Pick<Activity, 'busy' | 'compacting'>
   readonly composer: Composer
   readonly completion: Pick<Completion, 'ghost'>
@@ -150,7 +151,7 @@ export function dockModel(src: DockSources, now: number, cached?: FrameReads): D
       effort: info?.reasoning_effort ?? '',
       effortWire: info?.reasoning_effort_wire || undefined,
       fast: fastTier(info),
-      model: pendingModel ? `${pendingModel.model} · pending` : info?.model ?? '',
+      model: pendingModel ? `${pendingModel.target.payload.model} · pending` : info?.model ?? '',
       reasons: capsOf(info)?.reasoning
     },
     status: {

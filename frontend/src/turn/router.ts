@@ -7,7 +7,7 @@
 import type { GatewayClient } from '@hermes/shared/gateway-client'
 
 import { type LiveSessionId, newInputId } from '../core/ids.js'
-import type { PendingModel, SessionTicket } from '../session/state.js'
+import { holdsPrompts, type PendingModel, type SessionTicket } from '../session/state.js'
 import type { Transcript } from '../transcript/store.js'
 import { rpc } from '../wire/rpc.js'
 
@@ -24,6 +24,7 @@ export interface GateState {
   sid: LiveSessionId | null
   /** A session switch is in flight: the prompt belongs to the session it adopts. */
   switching: boolean
+  /** The model picked and not in place yet: prompts may wait for it (holdsPrompts). */
   pendingModel?: PendingModel | undefined
   /** A turn runs, or a send's `{!cmd}`s do. */
   busy: boolean
@@ -75,9 +76,9 @@ export function canSend(s: GateState): SendGate {
   }
 }
 
-/** Whether the oldest held prompt may go: the session can take a send, and no startup image waits. */
+/** Whether the oldest held prompt may go: the session can take a send, and no model pick or startup image holds it. */
 export function canDrain(s: GateState): boolean {
-  return canSend(s).kind === 'send' && !s.awaitingStartup
+  return canSend(s).kind === 'send' && !s.awaitingStartup && !holdsPrompts(s.pendingModel)
 }
 
 /** Whether the view may move to another session: `wait` says why not. */
@@ -108,7 +109,7 @@ export interface RouterHost {
   readonly transcript: Pick<Transcript, 'notice' | 'steer' | 'user'>
   /** The session's state, for the gates. */
   gates(): GateState
-  /** A ticket for the shown session, to check after an await. */
+  /** A ticket for the shown session, to check after an await: stale once a switch away from it begins. */
   ticket(): SessionTicket
   /** Puts a prompt that did not go back into the composer. */
   restore(prompt: Prompt): void
@@ -130,48 +131,24 @@ export class PromptRouter {
     this.#host = host
   }
 
-  #waitForModel(prompt: Prompt, resume: () => void): boolean {
-    const host = this.#host
-    const { pendingModel } = host.gates()
-
-    if (!pendingModel?.admission) {
-      return false
-    }
-
-    const ticket = host.ticket()
-    host.transcript.notice(`Waiting for ${pendingModel.model} before sending.`)
-    host.changed()
-    void pendingModel.admission.promise.then(accepted => {
-      const { switching, pendingModel: next } = host.gates()
-
-      if (ticket.signal.aborted) {
-        return host.queue.recover(ticket, prompt)
-      }
-
-      if (accepted && (!next || next === pendingModel) && !switching) {
-        return resume()
-      }
-
-      host.restore(prompt)
-      host.transcript.notice(`Not sent to ${pendingModel.model}. Your message is back in the composer.`, 'warning')
-      host.changed()
-    })
-
-    return true
-  }
-
   /**
    * Sends, queues or holds `prompt` (a typed one, or a slash command's) as canSend says; while a
    * turn runs, as `mode` says.
    */
   route(prompt: Prompt, mode: BusyMode) {
-    switch (canSend(this.#host.gates()).kind) {
-      case 'hold':
-        if (!this.#waitForModel(prompt, () => this.route(prompt, mode))) {
-          this.#host.queue.hold(prompt)
-        }
+    const host = this.#host
+    const gates = host.gates()
+    const { kind } = canSend(gates)
+    // A model pick is the next turn's: what joins the running one goes at once.
+    const joins = kind === 'busy' && mode !== 'queue' && !prompt.images.length
 
-        return
+    if (kind !== 'hold' && (holdsPrompts(gates.pendingModel) ? !joins : host.queue.behindModel)) {
+      return host.queue.holdForModel(host.ticket(), prompt, mode)
+    }
+
+    switch (kind) {
+      case 'hold':
+        return host.queue.hold(prompt)
 
       case 'busy':
         return void this.#busyInput(prompt, mode)
@@ -181,6 +158,30 @@ export class PromptRouter {
 
       case 'send':
         return this.send(prompt)
+    }
+  }
+
+  /**
+   * Sends what is held and can go. Once the turn the first prompt behind a model pick started runs,
+   * the ones after it go as if they were entered now.
+   */
+  drain() {
+    const { queue } = this.#host
+
+    // The turn it starts does not run yet: a steer now would find none.
+    if (queue.drain()) {
+      return
+    }
+
+    for (;;) {
+      const gates = this.#host.gates()
+      const next = canSend(gates).kind === 'busy' && !holdsPrompts(gates.pendingModel) ? queue.takeBehindModel() : undefined
+
+      if (!next) {
+        return
+      }
+
+      void this.#busyInput(next.prompt, next.mode)
     }
   }
 
@@ -248,12 +249,9 @@ export class PromptRouter {
    * sent before any of them).
    */
   behind(prompt: Prompt, { first = false }: { first?: boolean } = {}) {
-    if (this.#waitForModel(prompt, () => this.behind(prompt, { first }))) {
-      return
-    }
-
     const host = this.#host
-    const gate = canSend(host.gates())
+    const gates = host.gates()
+    const gate = canSend(gates)
 
     if (gate.kind === 'hold') {
       if (first) {
@@ -265,6 +263,10 @@ export class PromptRouter {
       host.queue.drain()
 
       return host.changed()
+    }
+
+    if (holdsPrompts(gates.pendingModel)) {
+      return host.queue.holdForModel(host.ticket(), prompt, 'queue', { first })
     }
 
     void host.queue.admit(gate.sid, prompt)
@@ -281,12 +283,9 @@ export class PromptRouter {
    * what the transcript shows.
    */
   send(prompt: Prompt, { display = prompt.kind === 'command' ? prompt.display : undefined, queued = false }: SendOptions = {}) {
-    if (this.#waitForModel(prompt, () => this.send(prompt, { display, queued }))) {
-      return
-    }
-
     const host = this.#host
-    const gate = canSend(host.gates())
+    const gates = host.gates()
+    const gate = canSend(gates)
 
     // No session, or a switch in flight: the prompt belongs to the session it adopts. A turn or a
     // compaction does not stop it (a drained prompt, or one the busy path already chose to send).
@@ -294,6 +293,13 @@ export class PromptRouter {
       host.queue.holdFirst(prompt)
 
       return
+    }
+
+    // A model picked while this prompt's `{!cmd}`s ran: it was entered before those already waiting.
+    if (holdsPrompts(gates.pendingModel)) {
+      const shown: Prompt = display === undefined ? prompt : { display, images: prompt.images, kind: 'command', text: prompt.text }
+
+      return host.queue.holdForModel(host.ticket(), shown, 'queue', { first: true })
     }
 
     const { sid } = gate
@@ -345,7 +351,7 @@ export class PromptRouter {
       // its turn started (message.start took the row), the row is the turn's and stays.
       host.activity.endBusy(row)
 
-      if (ticket.signal.aborted) {
+      if (ticket.signal.aborted || !ticket.isCurrent()) {
         return host.queue.recover(ticket, prompt)
       }
 

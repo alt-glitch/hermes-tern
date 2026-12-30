@@ -198,7 +198,7 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
     gw,
     restore: prompt => act().restore(prompt),
     send: prompt => router.send(prompt, { queued: true }),
-    ticket: () => session.ticket(),
+    ticket: () => life.replyTicket(),
     transcript
   })
   /** Where each prompt goes: sent, the busy path, behind the turn, or held. */
@@ -209,7 +209,7 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
     gw,
     queue,
     restore: prompt => act().restore(prompt),
-    ticket: () => session.ticket(),
+    ticket: () => life.replyTicket(),
     transcript
   })
   const shared = {
@@ -237,13 +237,13 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
     transcript
   }
   /** Which session the pane shows and how it switches: views, held requests, and the steps each adopt runs in order. */
-  const life = new SessionLifecycle(
+  const life: SessionLifecycle = new SessionLifecycle(
     {
       attachStartup: sid => act().attachStartupImage(sid),
       awaitingStartup: () => attachments.awaitingStartup,
       canSwitch: () => canSwitch(act().gates()),
       changed,
-      drain: () => queue.drain(),
+      drain: () => router.drain(),
       gw,
       launch,
       rename: (sid, text) => title.rename(sid, text),

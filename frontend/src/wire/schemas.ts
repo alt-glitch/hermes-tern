@@ -24,6 +24,12 @@ export const modelOutcome = z.object({
   confirm: loose(z.string()),
   confirm_required: loose(z.boolean()),
   confirm_message: loose(z.string()),
+  effort: loose(z.string()),
+  /** The pick a confirmation is about, as it was asked for. */
+  payload: loose(z.object({ model: z.string(), provider: loose(z.string()), reasoning: loose(z.string()) })),
+  revision: loose(z.number()),
+  target_model: loose(z.string()),
+  warning: loose(z.string()),
   reason: loose(z.string()),
   detail: loose(z.string())
 })

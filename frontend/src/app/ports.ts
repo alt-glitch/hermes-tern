@@ -63,6 +63,8 @@ export interface ChatPorts extends OverlayHost {
   setTheme(mode: ThemeMode): void
   /** Sets the reasoning effort for this session, or as config.yaml's default for every new one. */
   setEffort(value: string, scope: 'global' | 'session'): Promise<void>
+  /** The model pick stopped holding prompts: they go, or, when it did not apply, back to the composer. */
+  releasePrompts(applied: boolean): void
   /** Shows subagent `id` beside the chat, or in its timeline sheet. */
   openAgent(id: string): Promise<void>
   /** Opens the help sheet. */

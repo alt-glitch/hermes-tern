@@ -15,13 +15,13 @@ import type { Transcript } from '../../transcript/store.js'
 import { shownText, userImages } from '../../turn/prompt.js'
 import type { PromptQueue } from '../../turn/queue.js'
 import { type ModelOutcome, pendingRows, usageCounters } from '../../wire/schemas.js'
-import type { Handlers, Outcome } from '../dispatch.js'
+import type { Handlers } from '../dispatch.js'
 
 /** What the session's events reach of the app. */
 export interface SessionCx {
   /** The shown session's runtime id: null before the first session and while the gateway is down. */
   sid(): LiveSessionId | null
-  readonly session: Pick<SessionState, 'info' | 'pendingModel' | 'usage'>
+  readonly session: Pick<SessionState, 'info' | 'usage'>
   readonly life: Pick<SessionLifecycle, 'fellBehind' | 'ready' | 'routeEvent'>
   readonly reconnect: Pick<Reconnect, 'ready' | 'redialing'>
   readonly theme: Pick<Theme, 'skin'>
@@ -31,20 +31,8 @@ export interface SessionCx {
   readonly transcript: Pick<Transcript, 'notice' | 'started' | 'usageTick'> & { readonly compactions: Pick<Compactions, 'contextUsed'> }
   /** Tells Tern the session's folder (OSC 7), when it moved. */
   reportCwd(): void
-}
-
-export function modelUpdate(result: ModelOutcome, { session, transcript }: SessionCx): Outcome {
-  session.pendingModel?.deferred?.(result)
-
-  // Queued messages can start on the committed route before the user can answer a guard.
-  if (result.status === 'refused' || result.status === 'confirmation_required' || result.confirm_required) {
-    const model = result.committed_model || result.model || session.info?.model
-    transcript.notice(`Model not switched. Queued messages use ${model || 'the current model'}.`, 'warning')
-
-    return 'render'
-  }
-
-  return 'quiet'
+  /** The gateway settled a model pick made during a turn, this pane's or another window's. */
+  modelUpdated(outcome: ModelOutcome): void
 }
 
 /** The session's events. */

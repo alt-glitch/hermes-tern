@@ -379,7 +379,7 @@ export class AppActions {
       this.#cx.activity.startCompaction({ manual })
     } else {
       this.#cx.activity.endCompaction()
-      this.#cx.queue.drain()
+      this.#cx.router.drain()
     }
   }
 
@@ -450,7 +450,7 @@ export class AppActions {
   /** `hermes -q … --image …`: attaches the image to the first session, then lets the startup query go. */
   async attachStartupImage(sid: string) {
     await this.#cx.attachments.attachStartup(sid)
-    this.#cx.queue.drain()
+    this.#cx.router.drain()
     this.#cx.changed()
   }
 

@@ -82,6 +82,8 @@ export const turnHandlers = {
     cx.activity.turnStarted()
 
     cx.transcript.messageStart()
+    // Prompts entered behind a model pick follow the turn the first of them started.
+    cx.drain()
 
     // A delegation's completion turn carries its model text: each task's outcome, which a log
     // this process cannot read (a remote gateway) never told.

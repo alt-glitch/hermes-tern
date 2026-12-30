@@ -104,7 +104,7 @@ With more than two prompts queued, the next prompt stays visible. Click **more q
 
 | Command | Does |
 | --- | --- |
-| `/model`, `/effort` | Pick a model and effort from the composer chips. Steers and redirects reach the running turn. Queued messages wait only until the gateway accepts the pick. If it later refuses or asks for confirmation, the chat names the model that handles them. Reopen the original chat in this pane to recover unsent input after a disconnect. |
+| `/model`, `/effort` | Pick a model and effort from the composer chips. Steers and redirects reach the running turn. Other messages wait in the queue above the composer until the gateway has the pick, and until Fast is set if you picked it too. Then the first one starts the turn and the rest follow your busy setting. If the switch fails they return to that chat's composer, or wait for you to reopen the chat. |
 | `/sessions` | Search and resume a session from this project, or from any folder. <kbd>→</kbd> browses the selected conversation; <kbd>Alt</kbd>+<kbd>C</kbd> copies its id |
 | `/ps` | Background processes and cron jobs |
 | `/agents` | Subagents |

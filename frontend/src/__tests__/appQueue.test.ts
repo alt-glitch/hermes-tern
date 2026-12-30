@@ -237,7 +237,7 @@ describe('App: Enter while a turn runs (busy_input_mode)', () => {
 })
 
 describe('App: prompts during a model pick', () => {
-  it('steers and redirects the running turn, and queues at the deferred receipt rather than turn end', async () => {
+  it('steers and redirects the running turn while the pick is on its way, and queues at the deferred receipt rather than turn end', async () => {
     const receipt = Promise.withResolvers<unknown>()
     const { app, emit, press, sent, type } = setup({
       'prompt.submit': () => ({ admission_id: 'a1', status: 'queued' }),
@@ -252,12 +252,6 @@ describe('App: prompts during a model pick', () => {
     await press(key('enter'))
     await type('later')
     await press(key('enter'))
-    expect(sent('prompt.submit')).toEqual([])
-    receipt.resolve({ model: 'next', status: 'deferred' })
-    await settle()
-    expect.soft(sent('prompt.submit')).toMatchObject([{ queued: true, text: 'later' }])
-    await type('another')
-    await press(key('enter'))
     app.stores.state.busyMode = 'steer'
     await type('now')
     await press(key('enter'))
@@ -266,36 +260,80 @@ describe('App: prompts during a model pick', () => {
     await press(key('enter'))
     expect.soft(sent('session.steer')).toMatchObject([{ text: 'now' }])
     expect.soft(sent('session.redirect')).toMatchObject([{ text: 'instead' }])
+    expect(sent('prompt.submit')).toEqual([])
+    receipt.resolve({ model: 'next', status: 'deferred' })
+    await settle()
+    expect.soft(sent('prompt.submit')).toMatchObject([{ queued: true, text: 'later' }])
+    app.stores.state.busyMode = 'queue'
+    await type('another')
+    await press(key('enter'))
     expect.soft(sent('prompt.submit')[1]).toMatchObject({ queued: true, text: 'another' })
     emit('event', { payload: { model: 'original', operation: 'model', status: 'refused', target_model: 'next' }, session_id: 's1', type: 'session.updated' })
     await settle()
     expect(app.transcript.entries).toContainEqual(expect.objectContaining({ text: expect.stringMatching(/queued.*original/i) }))
   })
 
-  it('recovers unsent text and images only for their stored session without losing a newer draft', async () => {
-    const receipt = Promise.withResolvers<unknown>()
+  it('returns a waiting message and its images to their own chat only, whether the view leaves, the gateway drops or the chat was never stored', async () => {
+    const picks: PromiseWithResolvers<unknown>[] = []
+    const opening: Promise<unknown>[] = []
     const { app, attach, emit, press, sent, type } = setup({
-      'session.mutate': () => receipt.promise,
-      'session.resume': p => ({ execution_generation: 1, revision: 1, session_id: crypto.randomUUID(), stored_session_id: p['session_id'] })
+      'session.mutate': () => {
+        const pick = Promise.withResolvers<unknown>()
+        picks.push(pick)
+
+        return pick.promise
+      },
+      'session.resume': async p => {
+        await opening.at(-1)
+
+        return { execution_generation: 1, revision: 1, session_id: crypto.randomUUID(), stored_session_id: p['session_id'] }
+      }
     })
-    const original = storedSessionId('original')
-    await app.stores.life.reload(original)
-    await type('/model next')
-    await press(key('enter'))
-    await attach()
-    await type('unsent')
-    await press(key('enter'))
-    await type('newer')
-    expect(sent('session.mutate')).toHaveLength(1)
+    const { attachments, composer, life } = app.stores
+    const wait = async (text: string) => {
+      await type('/model next')
+      await press(key('enter'))
+      await type(text)
+      await press(key('enter'))
+    }
+
+    // Never stored: no id opens this chat again.
+    await wait('fresh')
     emit('exit', null)
-    receipt.reject(new Error('offline'))
     await settle()
-    await app.stores.life.reload(storedSessionId('other'))
-    expect(app.stores.composer.text).toBe('newer')
-    expect(app.stores.attachments.items).toEqual([])
-    await app.stores.life.reload(original)
+    expect(composer.take()).toBe('fresh')
+    expect(app.transcript.entries).not.toContainEqual(expect.objectContaining({ text: expect.stringContaining('Reopen') }))
+
+    const original = storedSessionId('original')
+    await life.reload(original)
+
+    for (const outcome of ['refused', 'applied', 'dropped']) {
+      await attach()
+      await wait('first')
+      await type('second')
+      await press(key('enter'))
+      await type('newer')
+      const gate = Promise.withResolvers<unknown>()
+      opening.push(gate.promise)
+
+      if (outcome === 'dropped') {
+        emit('exit', null)
+      }
+
+      const leaving = life.reload(storedSessionId('other'))
+      must(picks.at(-1)).resolve(outcome === 'applied' ? { model: 'next' } : { status: 'refused' })
+      await settle()
+      expect(composer.text, outcome).toBe('newer')
+      gate.resolve(undefined)
+      await leaving
+      await settle()
+      expect(composer.take(), outcome).toBe('newer')
+      expect(attachments.items, outcome).toEqual([])
+      await life.reload(original)
+      expect(composer.take(), outcome).toBe('first\nsecond')
+      expect(attachments.take(), outcome).toHaveLength(1)
+    }
+
     expect(sent('prompt.submit')).toEqual([])
-    expect.soft(app.stores.composer.text).toBe('unsent\nnewer')
-    expect(app.stores.attachments.items).toMatchObject([{ path: '/uploads/1.png' }])
   })
 })

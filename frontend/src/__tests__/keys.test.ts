@@ -514,7 +514,7 @@ describe('sessionHost', () => {
         get ref() {
           return ref
         },
-        ticket: () => ({ isCurrent: () => true, owner: ref.live, signal: new AbortController().signal, sid: ref.live }),
+        ticket: () => ({ isCurrent: () => true, signal: new AbortController().signal, sid: ref.live, stored: ref.stored }),
         usage: null
       },
       submit: () => {},
