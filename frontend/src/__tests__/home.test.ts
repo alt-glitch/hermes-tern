@@ -1,0 +1,330 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { View } from '@stencil-hq/tern'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { localCommand, type CommandHost } from '../commands/local.js'
+import { entryId } from '../core/ids.js'
+import type { HomeCx } from '../home/cx.js'
+import { homeOf, readHome, updateHome } from '../home/file.js'
+import { asksUser, briefing, isFresh, whenLabel } from '../home/model.js'
+import { HomeStore } from '../home/store.js'
+import { homeActions, homeView } from '../home/wire.js'
+import type { ListedSession } from '../hermes/sessionList.js'
+import type { Entry } from '../model.js'
+import { homeNodes } from '../view/home.js'
+import { welcomeNode } from '../view/welcome.js'
+
+import { must, spanTexts, stub, tree } from './fakes.js'
+
+/** Noon on 30 Dec 2026, local time. */
+const NOW = new Date(2026, 11, 30, 12, 0, 0).getTime()
+const HOUR = 60 * 60 * 1000
+
+function row(id: string, over: Partial<ListedSession> = {}): ListedSession {
+  return {
+    branch: '',
+    conversation: id,
+    cwd: '/work/app',
+    id,
+    lastActive: NOW - HOUR,
+    lastReply: 'Done.',
+    messages: 4,
+    model: '',
+    pinned: false,
+    preview: '',
+    running: false,
+    source: 'tui',
+    startedAt: NOW - 2 * HOUR,
+    title: `Chat ${id}`,
+    workspace: '/work/app',
+    ...over
+  }
+}
+
+const ids = (rows: readonly { id: string }[]) => rows.map(r => r.id)
+
+describe('the briefing', () => {
+  it('sorts each conversation into one section by what it waits on', () => {
+    const seen = { asked: NOW - 3 * HOUR, done: NOW - 3 * HOUR, old: NOW }
+    const b = briefing(
+      [
+        row('asked', { lastReply: 'Should I merge it?' }),
+        row('done'),
+        row('run', { running: true }),
+        row('old', { lastActive: NOW - 2 * HOUR }),
+        row('never')
+      ],
+      seen,
+      NOW
+    )
+
+    expect(b.sections.map(s => [s.id, ids(s.rows)])).toEqual([
+      ['attention', ['asked']],
+      ['review', ['done']],
+      ['working', ['run']]
+    ])
+    // Seen after its last activity, or never shown here: nothing new to look at.
+    expect(ids(b.recent)).toEqual(['old'])
+    expect(b.next?.id).toBe('never')
+    expect(b.focus).toMatchObject({ id: 'asked', why: 'attention' })
+  })
+
+  it('never lists the open session, empty ones, or old unseen activity', () => {
+    const b = briefing(
+      [row('open'), row('empty', { messages: 0 }), row('stale', { lastActive: NOW - 5 * 24 * HOUR, lastReply: 'Ok?' })],
+      { stale: NOW - 6 * 24 * HOUR },
+      NOW,
+      ['open']
+    )
+
+    expect(b.sections).toEqual([])
+    expect(ids(b.recent)).toEqual([])
+    expect(b.next?.id).toBe('stale')
+    expect(b.focus).toMatchObject({ id: 'stale', why: 'continue' })
+  })
+
+  it('matches a seen time under either of a row’s ids', () => {
+    const b = briefing([row('live-1', { conversation: 'stored-1' })], { 'stored-1': NOW }, NOW)
+
+    expect(b.sections).toEqual([])
+  })
+
+  it('names yesterday’s two newest and keeps the one to continue out of the recent list', () => {
+    const yesterday = new Date(2026, 11, 29, 15).getTime()
+    const b = briefing(
+      [row('y1', { lastActive: yesterday }), row('y2', { lastActive: yesterday - HOUR }), row('y3', { lastActive: yesterday - 2 * HOUR }), row('t1')],
+      {},
+      NOW
+    )
+
+    expect(ids(b.yesterday)).toEqual(['y1', 'y2'])
+    expect(b.next?.id).toBe('t1')
+    expect(ids(b.recent)).toEqual(['y1', 'y2', 'y3'])
+  })
+
+  it('shows the folder a chat ran in, but no place for the home folder', () => {
+    const b = briefing([row('a'), row('h', { cwd: homedir(), lastActive: NOW - 2 * HOUR, workspace: homedir() })], {}, NOW)
+
+    expect(b.next?.place).toBe('app')
+    expect(b.recent.map(r => r.place)).toEqual([''])
+  })
+
+  it('reads a question at the end of a reply', () => {
+    expect(asksUser('Want me to open the PR?')).toBe(true)
+    expect(asksUser('Shall I go on? **')).toBe(true)
+    expect(asksUser('Why? Because it was broken. Fixed now.')).toBe(false)
+  })
+
+  it('labels times by day', () => {
+    expect(whenLabel(NOW - HOUR, NOW)).toMatch(/^Today · /)
+    expect(whenLabel(NOW - 24 * HOUR, NOW)).toBe('Yesterday')
+    expect(whenLabel(new Date(2026, 11, 3).getTime(), NOW)).toBe('3 Dec')
+    expect(whenLabel(new Date(2025, 11, 3).getTime(), NOW)).toBe('3 Dec 2025')
+  })
+})
+
+describe('home.json', () => {
+  let dir = ''
+  afterEach(() => {
+    if (dir) {
+      rmSync(dir, { force: true, recursive: true })
+    }
+  })
+
+  it('reads every part of the wrong shape as its default', () => {
+    expect(homeOf({ mode: 'wide', notes: [{ id: 1 }, { id: 'n', text: 'hi' }], seen: { a: 'x', b: 2 } })).toEqual({
+      mode: 'daily',
+      notes: [{ at: 0, id: 'n', text: 'hi' }],
+      seen: { b: 2 }
+    })
+    expect(homeOf('nope')).toEqual({ mode: 'daily', notes: [], seen: {} })
+  })
+
+  it('merges a change into what another pane wrote, and keeps the newest seen times', () => {
+    dir = mkdtempSync(join(tmpdir(), 'home-test-'))
+    const file = join(dir, 'home.json')
+    writeFileSync(file, JSON.stringify({ mode: 'focus', notes: [], seen: Object.fromEntries(Array.from({ length: 600 }, (_, i) => [`s${i}`, i])) }))
+
+    const out = updateHome(file, h => ({ ...h, seen: { ...h.seen, fresh: 10_000 } }))
+
+    expect(out.mode).toBe('focus')
+    expect(Object.keys(out.seen)).toHaveLength(500)
+    expect(out.seen['fresh']).toBe(10_000)
+    expect(out.seen['s0']).toBeUndefined()
+    expect(readHome(file)).toEqual(out)
+  })
+})
+
+function store(dir: string) {
+  const changed = vi.fn()
+  const home = new HomeStore({ changed, current: () => [], file: join(dir, 'home.json'), gw: stub({}), now: () => NOW, visible: () => true })
+
+  return { changed, home }
+}
+
+describe('the home store and its controls', () => {
+  let dir = ''
+  afterEach(() => {
+    if (dir) {
+      rmSync(dir, { force: true, recursive: true })
+    }
+  })
+
+  it('keeps notes and the layout in the file, and moves a note into the composer', () => {
+    dir = mkdtempSync(join(tmpdir(), 'home-test-'))
+    const { changed, home } = store(dir)
+    const composer = { set: vi.fn((t: string) => (composer.text = t)), text: '  ' }
+    const w = { changed, composer, home, notice: vi.fn(), resume: vi.fn(async () => undefined) }
+    const on = homeActions(w)
+
+    on.saveDraft()
+    expect(home.notes).toEqual([])
+
+    composer.text = 'ship the home'
+    on.saveDraft()
+    expect(home.notes.map(n => n.text)).toEqual(['ship the home'])
+    expect(composer.set).toHaveBeenLastCalledWith('')
+
+    on.useNote(must(home.notes[0]).id)
+    expect(composer.text).toBe('ship the home')
+
+    on.setMode('focus')
+    on.dropNote(must(home.notes[0]).id)
+    expect(readHome(join(dir, 'home.json'))).toMatchObject({ mode: 'focus', notes: [] })
+
+    on.open('stored-9')
+    expect(w.resume).toHaveBeenCalledWith('stored-9')
+
+    const rev = home.rev
+    composer.text = 'x'
+    expect(homeView(w, on)(NOW).rev).toBe(rev * 2 + 1)
+    home.dispose()
+  })
+
+  it('lists what the gateway answers, and says so when it cannot read', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'home-test-'))
+    const request = vi.fn(async (method: string, params: { scope?: string }) =>
+      method === 'session.list' && params.scope === 'stored'
+        ? { next_cursor: null, sessions: [{ id: 'a', message_count: 2, session_id: 'a', title: 'Alpha' }] }
+        : { sessions: [] }
+    )
+    const home = new HomeStore({ changed: vi.fn(), current: () => [], file: join(dir, 'home.json'), gw: stub({ request }), now: () => NOW, visible: () => true })
+
+    await home.refresh()
+    expect(home.state).toBe('ready')
+    expect(home.rows.map(r => r.title)).toEqual(['Alpha'])
+    home.dispose()
+
+    const broken = new HomeStore({
+      changed: vi.fn(),
+      current: () => [],
+      file: join(dir, 'home.json'),
+      gw: stub({ request: vi.fn(async () => Promise.reject(new Error('down'))) }),
+      visible: () => true
+    })
+    await broken.refresh()
+    expect(broken.state).toBe('error')
+    broken.dispose()
+  })
+})
+
+function cx(over: Partial<HomeCx> = {}): HomeCx {
+  const rows = [row('a', { lastReply: 'Merge?' }), row('b', { running: true }), row('c'), row('d'), row('e'), row('f')]
+  const seen = { a: NOW - 3 * HOUR }
+
+  return {
+    brief: briefing(rows, seen, NOW),
+    draft: false,
+    expanded: new Set(),
+    mode: 'daily',
+    notes: [{ at: NOW, id: 'n1', text: 'a note' }],
+    now: NOW,
+    on: { dropNote: vi.fn(), open: vi.fn(), saveDraft: vi.fn(), setMode: vi.fn(), toggle: vi.fn(), useNote: vi.fn() },
+    rev: 1,
+    state: 'ready',
+    ...over
+  }
+}
+
+function texts(n: ReturnType<typeof tree>): string[] {
+  return [
+    ...spanTexts(n.p?.['spans']),
+    ...(typeof n.p?.['label'] === 'string' ? [n.p['label']] : []),
+    ...(typeof n.p?.['text'] === 'string' ? [n.p['text']] : []),
+    ...(n.c ?? []).flatMap(texts)
+  ]
+}
+
+describe('the home view', () => {
+  it('draws each layout through the renderer’s key check', () => {
+    for (const mode of ['daily', 'focus', 'ask'] as const) {
+      const el = welcomeNode(`w-${mode}`, { home: cx({ mode, rev: mode.length }), version: 'v1' })
+
+      expect(() => View.from({ main: [el] })).not.toThrow()
+    }
+  })
+
+  it('puts the greeting above the composer’s slot and the sections below it', () => {
+    const [above, below] = homeNodes(cx()).map(tree)
+    const words = texts(must(below))
+
+    expect(texts(must(above))).toEqual(expect.arrayContaining(['Hey there,', 'welcome back.']))
+    expect(words).toEqual(expect.arrayContaining(['Needs you', 'Working', 'Today', 'Notes', 'a note', 'Recent chats']))
+  })
+
+  it('keeps only the one thing in focus, and only the greeting when asking first', () => {
+    const focus = homeNodes(cx({ mode: 'focus' })).map(tree)
+    const ask = homeNodes(cx({ mode: 'ask' })).map(tree)
+
+    expect(texts(must(focus[1]))).toEqual(expect.arrayContaining(['One thing', 'Chat a', 'It asked you something']))
+    expect(ask).toHaveLength(1)
+    expect(texts(must(ask[0]))).toContain('what’s on your mind?')
+  })
+
+  it('leaves the plain lockup once the session has a prompt', () => {
+    const plain = tree(welcomeNode('w-plain', { version: 'v1' }))
+
+    expect(JSON.stringify(plain)).not.toContain('hermes.home')
+  })
+
+  it('draws the card again when the home changed, and reuses it while nothing did', () => {
+    const first = welcomeNode('w-memo', { home: cx({ rev: 1 }), version: 'v1' })
+
+    expect(welcomeNode('w-memo', { home: cx({ rev: 1 }), version: 'v1' })).toBe(first)
+
+    const next = welcomeNode('w-memo', { home: cx({ notes: [{ at: NOW, id: 'n2', text: 'newer note' }], rev: 2 }), version: 'v1' })
+
+    expect(texts(tree(next))).toContain('newer note')
+  })
+})
+
+describe('fresh sessions', () => {
+  it('counts notices as fresh but not a prompt or a turn', () => {
+    const welcome: Entry = { id: entryId('w'), kind: 'welcome' }
+
+    expect(isFresh([welcome, stub<Entry>({ kind: 'notice' })])).toBe(true)
+    expect(isFresh([welcome, stub<Entry>({ kind: 'user' })])).toBe(false)
+  })
+})
+
+describe('/note', () => {
+  it('keeps the text, and tells a chat with a prompt where it went', () => {
+    const notice = vi.fn()
+    const addNote = vi.fn(() => true)
+    const host = (entries: object[]) => stub<CommandHost>({ addNote, transcript: { entries, notice } })
+    const note = must(localCommand('note'))
+
+    void note.run(host([{ kind: 'welcome' }]), 'call the bank')
+    expect(addNote).toHaveBeenLastCalledWith('call the bank')
+    expect(notice).not.toHaveBeenCalled()
+
+    void note.run(host([{ kind: 'welcome' }, { kind: 'user' }]), 'later')
+    expect(notice).toHaveBeenLastCalledWith('Saved to your notes. They show on the home screen of a new chat.')
+
+    void note.run(host([]), '  ')
+    expect(notice).toHaveBeenLastCalledWith('Usage: /note <text>. Notes show on the home screen of a new chat.', 'warning')
+  })
+})
