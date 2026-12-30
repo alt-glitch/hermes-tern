@@ -7,6 +7,7 @@ import type { ChatPorts } from '../app/ports.js'
 import { copyToClipboard } from '../clipboard.js'
 import { storedSessionId } from '../core/ids.js'
 import { parseModelArg } from '../hermes/mutate.js'
+import { isFresh } from '../home/model.js'
 import type { Entry } from '../model.js'
 import { type AgentsSheetHost, openAgents } from '../overlays/agents.js'
 import { type BackgroundHost, openBackground } from '../overlays/background.js'
@@ -27,6 +28,7 @@ import { SESSION_COMMANDS } from './session.js'
 /** What the commands reach of the app. */
 export type CommandHost = Pick<
   ChatPorts,
+  | 'addNote'
   | 'agents'
   | 'attachClipboardImage'
   | 'attachImagePath'
@@ -128,6 +130,23 @@ const COMMANDS: readonly LocalCommand[] = [
       }
 
       host.setTheme(arg)
+    }
+  },
+  {
+    // Hermes has no /note: the home screen's notes are this frontend's (home/file.ts).
+    help: 'Keep a note on the home screen: /note <text>',
+    name: 'note',
+    run: (host, arg) => {
+      if (!arg.trim()) {
+        host.transcript.notice('Usage: /note <text>. Notes show on the home screen of a new chat.', 'warning')
+
+        return
+      }
+
+      // On the home the note shows at once; a line would only push the home past the pane.
+      if (host.addNote(arg) && !isFresh(host.transcript.entries)) {
+        host.transcript.notice('Saved to your notes. They show on the home screen of a new chat.')
+      }
     }
   },
   {

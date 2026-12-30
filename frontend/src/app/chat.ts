@@ -308,6 +308,10 @@ export class App implements ChatPorts {
     return this.stores.life.resume(id)
   }
 
+  addNote(text: string): boolean {
+    return this.stores.home.addNote(text)
+  }
+
   setTheme(mode: ThemeMode) {
     this.stores.theme.set(mode)
     this.changed()
