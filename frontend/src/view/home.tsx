@@ -5,9 +5,9 @@
 // composer under the card asks). A click on a row resumes that conversation in this pane. Notes
 // (a message's right-click Save as note, or the draft) stick to the home as paper notes.
 
-import type { JSX } from '@stencil-hq/tern'
+import type { JSX, Spans } from '@stencil-hq/tern'
 
-import type { HomeActions, HomeCx } from '../home/cx.js'
+import type { HomeCx } from '../home/cx.js'
 import { type AwayRow, type BucketId, durationLabel, type HomeMode, type HomeRow, whenLabel } from '../home/model.js'
 
 /** Rows a section shows folded. */
@@ -36,17 +36,22 @@ const FOCUS_WHY: Record<BucketId | 'away' | 'continue', string> = {
   working: 'It is working now'
 }
 
-function rowItem(key: string, row: HomeRow, now: number, on: HomeActions, icon?: 'activity' | 'bell' | 'eye' | 'history' | 'pin'): JSX.Element {
+/** A row's trailing value: when it was last active, or that a click is opening it. */
+function rowValue(cx: HomeCx, id: string, value: string): Spans {
+  return [cx.opening === id ? { fx: 'shimmer', s: 'dim mono', t: 'Opening…' } : { s: 'dim mono', t: value }]
+}
+
+function rowItem(key: string, row: HomeRow, cx: HomeCx, icon?: 'activity' | 'bell' | 'eye' | 'history' | 'pin'): JSX.Element {
   return (
     <item
       detail={row.place ? [{ s: 'dim', t: row.place }] : []}
-      icon={icon ?? (row.running ? 'activity' : 'history')}
+      icon={cx.opening === row.id ? 'clock' : (icon ?? (row.running ? 'activity' : 'history'))}
       key={key}
       label={row.title}
-      onClick={() => on.open(row.id)}
+      onClick={() => cx.on.open(row.id)}
       role="hermes.home.row"
       title={`Open “${row.title}”`}
-      value={[{ s: 'dim mono', t: whenLabel(row.lastActive, now) }]}
+      value={rowValue(cx, row.id, whenLabel(row.lastActive, cx.now))}
     />
   )
 }
@@ -63,7 +68,7 @@ function sectionNode(cx: HomeCx, id: BucketId, rows: readonly HomeRow[]): JSX.El
         <text key="label" spans={[{ s: 'strong', t: label }, { s: 'dim mono', t: `  ${rows.length}` }]} wrap="none" />
       </row>
       <list key="rows" role="hermes.home.rows">
-        {shown.map(r => rowItem(`r-${r.id}`, r, cx.now, cx.on))}
+        {shown.map(r => rowItem(`r-${r.id}`, r, cx))}
       </list>
       {rows.length > FOLDED ? (
         <text
@@ -112,13 +117,13 @@ function awayNode(cx: HomeCx): JSX.Element | null {
         {runs.slice(0, AWAY_SHOWN).map(r => (
           <item
             detail={r.place ? [{ s: 'dim', t: r.place }] : []}
-            icon={r.asked ? 'bell' : r.running ? 'activity' : 'check'}
+            icon={cx.opening === r.id ? 'clock' : r.asked ? 'bell' : r.running ? 'activity' : 'check'}
             key={`r-${r.id}`}
             label={r.title}
             onClick={() => cx.on.open(r.id)}
             role="hermes.home.row"
             title={`Open “${r.title}”`}
-            value={[{ s: 'dim mono', t: awayValue(r) }]}
+            value={rowValue(cx, r.id, awayValue(r))}
           />
         ))}
       </list>
@@ -154,7 +159,7 @@ function focusNode(cx: HomeCx): JSX.Element {
       {f ? (
         <col gap="xs" key="one">
           <list key="rows" role="hermes.home.rows">
-            {[rowItem(`r-${f.id}`, f, cx.now, cx.on, 'pin')]}
+            {[rowItem(`r-${f.id}`, f, cx, 'pin')]}
           </list>
           <text key="why" role="hermes.home.why" spans={[{ s: 'dim', t: FOCUS_WHY[f.why] }]} wrap="word" />
         </col>
@@ -175,7 +180,15 @@ function todayNode(cx: HomeCx): JSX.Element {
         <text key="title" spans={[{ s: next ? '' : 'muted', t: next ? next.title : 'Start a new conversation below.' }]} truncate="end" />
       </col>
       {next ? (
-        <button icon="arrow-right" key="go" onClick={() => cx.on.open(next.id)} size="sm" text="Continue" variant={cx.brief.away.length ? 'default' : 'primary'} />
+        <button
+          busy={cx.opening === next.id}
+          icon="arrow-right"
+          key="go"
+          onClick={() => cx.on.open(next.id)}
+          size="sm"
+          text={cx.opening === next.id ? 'Opening…' : 'Continue'}
+          variant={cx.brief.away.length ? 'default' : 'primary'}
+        />
       ) : null}
     </row>
   )
@@ -294,7 +307,7 @@ function homeParts(cx: HomeCx, version: string): [JSX.Element[], JSX.Element[]] 
         <col gap="xs" key="recent" role="hermes.home.section">
           <text key="head" role="hermes.home.heading" spans={[{ s: 'strong', t: 'Recent chats' }]} wrap="none" />
           <list key="rows" role="hermes.home.rows">
-            {cx.brief.recent.map(r => rowItem(`r-${r.id}`, r, cx.now, cx.on))}
+            {cx.brief.recent.map(r => rowItem(`r-${r.id}`, r, cx))}
           </list>
         </col>
       )
