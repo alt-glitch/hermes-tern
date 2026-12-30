@@ -10,6 +10,7 @@ import type { SessionView } from '../app/ports.js'
 import { Epoch, type Ticket } from '../core/epoch.js'
 import { type LiveSessionId, NO_SESSION, type SessionIds } from '../core/ids.js'
 import type { BusyMode } from '../turn/serverQueue.js'
+import type { ModelOutcome } from '../wire/schemas.js'
 
 /** A ticket for the session shown when it was taken (`sid`, null for none). */
 export interface SessionTicket extends Ticket {
@@ -27,6 +28,12 @@ export function sessionTicket(shown: () => LiveSessionId | null, signal: AbortSi
   return { isCurrent: () => shown() === sid, signal, sid }
 }
 
+export interface PendingModel {
+  readonly model: string
+  readonly done: Promise<boolean>
+  deferred?: (outcome: ModelOutcome | null) => void
+}
+
 /** The open session: ids, info, usage and busy-input mode; every write asks for a render. */
 export class SessionState implements SessionView {
   readonly #changed: () => void
@@ -34,6 +41,7 @@ export class SessionState implements SessionView {
   #info: SessionInfo | null = null
   #usage: Usage | null = null
   #busyMode: BusyMode = 'queue'
+  pendingModel?: PendingModel
   suggestion = EMPTY_PROMPT_SUGGESTION
   /** One generation per shown runtime id: a ticket's signal aborts once the view leaves its session. */
   readonly #shown = new Epoch()
@@ -49,6 +57,8 @@ export class SessionState implements SessionView {
 
   set ref(ref: SessionIds) {
     if (ref.live !== this.#ref.live) {
+      this.pendingModel?.deferred?.(null)
+      delete this.pendingModel
       this.suggestion = EMPTY_PROMPT_SUGGESTION
       this.#shown.next()
     }

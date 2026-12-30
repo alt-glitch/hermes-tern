@@ -6,13 +6,13 @@
 import type { ChatPorts } from '../app/ports.js'
 import { copyToClipboard } from '../clipboard.js'
 import { storedSessionId } from '../core/ids.js'
+import { parseModelArg } from '../hermes/mutate.js'
 import type { Entry } from '../model.js'
 import { type AgentsSheetHost, openAgents } from '../overlays/agents.js'
 import { type BackgroundHost, openBackground } from '../overlays/background.js'
 import { type ChangesHost, openChanges } from '../overlays/changes.js'
 import { type EffortHost, openEffortPicker } from '../overlays/effort.js'
 import { type ModelsHost, openModelPicker, switchModel } from '../overlays/models.js'
-import { confirmOverlay } from '../overlays/prompts.js'
 import { openSessionPicker, type SessionsHost } from '../overlays/sessions.js'
 import { isThemeMode, openThemePicker, type ThemeHost } from '../overlays/theme.js'
 import { LEVELS } from '../session/effort.js'
@@ -98,18 +98,7 @@ const COMMANDS: readonly LocalCommand[] = [
         return openModelPicker(host, arg.trim() === '--global')
       }
 
-      const r = await switchModel(host, arg)
-
-      if (r.confirm_required) {
-        host.open(
-          confirmOverlay(host, {
-            confirm: 'Switch anyway',
-            detail: r.confirm_message || r.warning || '',
-            onConfirm: () => void switchModel(host, arg, true),
-            title: 'Switch to an expensive model?'
-          })
-        )
-      }
+      await switchModel(host, parseModelArg(arg))
     }
   },
   {

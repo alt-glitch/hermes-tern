@@ -7,7 +7,7 @@
 import type { GatewayClient } from '@hermes/shared/gateway-client'
 
 import { type LiveSessionId, newInputId } from '../core/ids.js'
-import type { SessionTicket } from '../session/state.js'
+import type { PendingModel, SessionTicket } from '../session/state.js'
 import type { Transcript } from '../transcript/store.js'
 import { rpc } from '../wire/rpc.js'
 
@@ -24,6 +24,7 @@ export interface GateState {
   sid: LiveSessionId | null
   /** A session switch is in flight: the prompt belongs to the session it adopts. */
   switching: boolean
+  pendingModel?: PendingModel | undefined
   /** A turn runs, or a send's `{!cmd}`s do. */
   busy: boolean
   /** A compaction runs. */
@@ -129,11 +130,47 @@ export class PromptRouter {
     this.#host = host
   }
 
+  #waitForModel(prompt: Prompt, resume: () => void): boolean {
+    const host = this.#host
+    const { pendingModel } = host.gates()
+
+    if (!pendingModel) {
+      return false
+    }
+
+    const ticket = host.ticket()
+    host.transcript.notice(`Waiting for ${pendingModel.model} before sending.`)
+    host.changed()
+    void pendingModel.done.then(applied => {
+      const { switching, pendingModel: next } = host.gates()
+
+      if (ticket.signal.aborted) {
+        host.transcript.notice(`Not sent to ${pendingModel.model}: the session changed.`, 'warning')
+
+        return host.changed()
+      }
+
+      if (applied && !next && !switching) {
+        return resume()
+      }
+
+      host.restore(prompt)
+      host.transcript.notice(`Not sent to ${pendingModel.model}. Your message is back in the composer.`, 'warning')
+      host.changed()
+    })
+
+    return true
+  }
+
   /**
    * Sends, queues or holds `prompt` (a typed one, or a slash command's) as canSend says; while a
    * turn runs, as `mode` says.
    */
   route(prompt: Prompt, mode: BusyMode) {
+    if (this.#waitForModel(prompt, () => this.route(prompt, mode))) {
+      return
+    }
+
     switch (canSend(this.#host.gates()).kind) {
       case 'hold':
         return this.#host.queue.hold(prompt)
@@ -205,6 +242,10 @@ export class PromptRouter {
    * sent before any of them).
    */
   behind(prompt: Prompt, { first = false }: { first?: boolean } = {}) {
+    if (this.#waitForModel(prompt, () => this.behind(prompt, { first }))) {
+      return
+    }
+
     const host = this.#host
     const gate = canSend(host.gates())
 
@@ -234,6 +275,10 @@ export class PromptRouter {
    * what the transcript shows.
    */
   send(prompt: Prompt, { display = prompt.kind === 'command' ? prompt.display : undefined, queued = false }: SendOptions = {}) {
+    if (this.#waitForModel(prompt, () => this.send(prompt, { display, queued }))) {
+      return
+    }
+
     const host = this.#host
     const gate = canSend(host.gates())
 

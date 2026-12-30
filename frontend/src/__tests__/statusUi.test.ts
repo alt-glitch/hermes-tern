@@ -213,9 +213,97 @@ describe('App: fast mode', () => {
     expect(sent('session.mutate')[0]).toMatchObject({ operation: 'model', payload: { model: 'b', provider: 'p' } })
   })
 
+  it('closes on Enter, shows the pending model and sends only after the model, effort and Fast land', async () => {
+    const model = Promise.withResolvers<unknown>()
+    const effort = Promise.withResolvers<unknown>()
+    const fast = Promise.withResolvers<unknown>()
+    const { app, dock, press, sent } = setup({
+      'config.set': () => fast.promise,
+      'model.options': () => ({
+        model: 'old',
+        providers: [{ capabilities: { next: { fast: true, reasoning: true } }, models: ['old', 'next'], name: 'P', slug: 'p' }]
+      }),
+      'session.mutate': p => p['operation'] === 'model' ? model.promise : effort.promise,
+      'session.resume': () => ({ execution_generation: 1, revision: 1 })
+    })
+    given.info(app, { model: 'old', reasoning_effort: 'medium' })
+    openModelPicker(app)
+    await settle()
+    await press(key('down'))
+    await press(key('e', { ctrl: true }))
+    await press(key('f', { ctrl: true }))
+    await press(key('enter'))
+    expect(app.overlays).toHaveLength(0)
+    expect(await dock()).toContain('next · pending')
+    await press(key('x', { text: 'x' }))
+    await press(key('enter'))
+    expect(sent('session.mutate')).toMatchObject([{ operation: 'model', payload: { model: 'next', provider: 'p' } }])
+    expect(sent('prompt.submit')).toEqual([])
+    model.resolve({ model: 'next' })
+    await settle()
+    expect(sent('session.mutate')[1]).toMatchObject({ operation: 'reasoning', payload: { effort: 'high' } })
+    expect(sent('config.set')).toEqual([])
+    effort.resolve({})
+    await settle()
+    expect(sent('config.set')).toMatchObject([{ key: 'fast', value: 'fast' }])
+    expect(sent('prompt.submit')).toEqual([])
+    fast.resolve({ value: 'fast' })
+    await settle()
+    expect(sent('prompt.submit')).toMatchObject([{ session_id: 's1', text: 'x' }])
+    expect(await dock()).not.toContain('pending')
+  })
+
+  it('keeps a refused switch and its waiting prompt off the old route', async () => {
+    const reply = Promise.withResolvers<unknown>()
+    const { app, dock, press, sent } = setup({
+      'session.mutate': () => reply.promise,
+      'session.resume': () => ({ execution_generation: 1, revision: 1 })
+    })
+    given.info(app, { model: 'original' })
+    const switching = must(localCommand('model')).run(app, 'guarded')
+    expect(await dock()).toContain('guarded · pending')
+    await press(key('x', { text: 'x' }))
+    await press(key('enter'))
+    reply.reject(new Error('route unavailable'))
+    await switching
+    expect(await dock()).toContain('original')
+    expect(sent('prompt.submit')).toEqual([])
+    expect(app.stores.composer.text).toBe('x')
+    expect(app.transcript.entries).toContainEqual(expect.objectContaining({ text: expect.stringContaining('route unavailable') }))
+  })
+
+  it('orders competing writes, and never paints an old session’s late receipt', async () => {
+    const first = Promise.withResolvers<unknown>()
+    const last = Promise.withResolvers<unknown>()
+    const replies = [first.promise, { model: 'second' }, last.promise]
+    const { app, dock, sent } = setup({
+      'session.mutate': () => replies.shift(),
+      'session.resume': () => ({ execution_generation: 1, revision: 1 })
+    })
+    const model = must(localCommand('model'))
+    void model.run(app, 'first')
+    await settle()
+    const second = model.run(app, 'second')
+    expect(await dock()).toContain('second · pending')
+    expect(sent('session.mutate')).toHaveLength(1)
+    first.resolve({ execution_generation: 2, model: 'first', revision: 2 })
+    await second
+    expect(sent('session.mutate')[1]).toMatchObject({ expected_revision: 2, payload: { model: 'second' } })
+    expect(app.session.info?.model).toBe('second')
+    const late = model.run(app, 'third')
+    await settle()
+    given.session(app, 's2')
+    given.info(app, { model: 'another' })
+    last.resolve({ model: 'third' })
+    await late
+    expect(await dock()).toContain('another')
+    expect(await dock()).not.toContain('third')
+  })
+
   it('the model picker Save as default (Ctrl+S) persists model.provider and model.default after switching', async () => {
+    const save = Promise.withResolvers<unknown>()
     const { app, press, sent } = setup({
-      'cli.exec': () => ({ blocked: false, code: 0, output: 'ok' }),
+      'cli.exec': () => save.promise,
       'config.set': () => ({ key: 'reasoning', scope: 'global', value: 'high' }),
       'model.options': () => ({
         model: 'a',
@@ -233,16 +321,20 @@ describe('App: fast mode', () => {
     await press(key('s', { ctrl: true }))
     await press(key('e', { ctrl: true }))
     await press(key('enter'))
+    expect(app.transcript.entries).toContainEqual(expect.objectContaining({ text: 'Switched to b.' }))
+    save.resolve({ blocked: false, code: 0, output: 'ok' })
     await vi.waitFor(() =>
       expect(sent('cli.exec')).toEqual([
         { argv: ['config', 'set', 'model.provider', 'p'] },
         { argv: ['config', 'set', 'model.default', 'b'] }
       ])
     )
+    expect(app.transcript.entries).toContainEqual(expect.objectContaining({ text: 'Saved b as default.' }))
     expect(sent('config.set')).toEqual([{ key: 'reasoning', scope: 'global', session_id: 's1', value: 'high' }])
   })
 
   it('does not write config when an expensive model switch awaits confirmation', async () => {
+    const replies = [{ confirm: 'tok-1', confirm_message: 'Pricey model', status: 'confirmation_required' }, { model: 'pricey' }]
     const { app, press, sent } = setup({
       'cli.exec': () => ({ blocked: false, code: 0, output: 'ok' }),
       'model.options': () => ({
@@ -250,7 +342,7 @@ describe('App: fast mode', () => {
         provider: 'p',
         providers: [{ is_current: true, models: ['a', 'pricey'], name: 'P', slug: 'p' }]
       }),
-      'session.mutate': () => ({ confirm: 'tok-1', confirm_message: 'Pricey model', status: 'confirmation_required' }),
+      'session.mutate': () => replies.shift(),
       'session.resume': () => ({ execution_generation: 1, revision: 1 })
     })
     given.info(app, { model: 'a', reasoning_effort: 'medium' })
@@ -261,6 +353,11 @@ describe('App: fast mode', () => {
     await press(key('enter'))
     await settle()
     expect(sent('cli.exec')).toEqual([])
+    expect(app.session.info?.model).toBe('a')
+    expect(app.overlays).toHaveLength(1)
+    await press(key('enter'))
+    expect(sent('session.mutate')[1]).toMatchObject({ payload: { confirm: 'tok-1', model: 'pricey' } })
+    expect(app.session.info?.model).toBe('pricey')
   })
 
   it('re-opens the model picker immediately from cache while refreshing in the background', async () => {
@@ -301,7 +398,7 @@ describe('App: fast mode', () => {
     expect(app.overlays.at(-1)?.node('layer.models')).toMatchObject({ props: { state: 'ready', total: 3 } })
   })
 
-  it('isolates model.options cache and in-flight requests per session and ignores refreshes after close', async () => {
+  it('shares cached rows but not the current mark or in-flight request across sessions', async () => {
     const pending = new Map<string, (v: unknown) => void>()
     const { app, press } = setup({
       'model.options': p => {
@@ -317,7 +414,6 @@ describe('App: fast mode', () => {
     openModelPicker(app)
     expect(pending.has('s1')).toBe(true)
 
-    // Close before s1's refresh resolves, then switch to s2 and open /model: s2 gets its own request and does not show s1's cache.
     await press(key('escape'))
     pending.get('s1')?.({
       model: 'a',
@@ -329,7 +425,7 @@ describe('App: fast mode', () => {
 
     app.session.ref = { ...app.session.ref, live: liveSessionId('s2') }
     openModelPicker(app)
-    expect(app.overlays.at(-1)?.node('layer.models')).toMatchObject({ props: { state: 'loading' } })
+    expect(app.overlays.at(-1)?.node('layer.models')).toMatchObject({ props: { current: [], state: 'ready', total: 1 } })
     expect(pending.has('s2')).toBe(true)
 
     pending.get('s2')?.({

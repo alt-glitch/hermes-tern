@@ -21,7 +21,7 @@ import type { Handlers } from '../dispatch.js'
 export interface SessionCx {
   /** The shown session's runtime id: null before the first session and while the gateway is down. */
   sid(): LiveSessionId | null
-  readonly session: Pick<SessionState, 'info' | 'usage'>
+  readonly session: Pick<SessionState, 'info' | 'pendingModel' | 'usage'>
   readonly life: Pick<SessionLifecycle, 'fellBehind' | 'ready' | 'routeEvent'>
   readonly reconnect: Pick<Reconnect, 'ready' | 'redialing'>
   readonly theme: Pick<Theme, 'skin'>

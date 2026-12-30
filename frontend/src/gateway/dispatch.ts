@@ -7,6 +7,8 @@
 
 import type { AnyGatewayEvent, AnyGatewayEventName } from '@hermes/shared/gateway-types'
 
+import { modelOutcome } from '../wire/schemas.js'
+
 import { IGNORED } from './coverage.js'
 import { agentHandlers, type AgentsCx } from './handlers/agents.js'
 import { chromeHandlers, type ChromeCx } from './handlers/chrome.js'
@@ -64,6 +66,17 @@ export function dispatcher(cx: EventCx, unknown: (type: string) => void = () => 
     // Another session's traffic (one being closed, or left by a switch) never reaches this pane;
     // with none shown, it waits for the switch in flight, which hands it back here once it settled.
     if (cx.life.routeEvent(ev) !== 'show') {
+      return 'quiet'
+    }
+
+    // The shared owner finishes deferred picks on session.updated, outside the generated event union.
+    if (String(ev.type) === 'session.updated' && cx.session.pendingModel?.deferred) {
+      const update = modelOutcome.safeParse(ev.payload)
+
+      if (update.success && update.data.operation === 'model') {
+        cx.session.pendingModel.deferred(update.data)
+      }
+
       return 'quiet'
     }
 

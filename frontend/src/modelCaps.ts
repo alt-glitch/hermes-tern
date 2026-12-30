@@ -11,7 +11,7 @@ const known = new Map<string, ModelCapabilities>()
 
 type Gw = Pick<GatewayClient, 'request'>
 
-const optionsCache = new WeakMap<Gw, Map<string, ModelOptionsResult>>()
+const optionsCache = new WeakMap<Gw, { sid: string; options: ModelOptionsResult }>()
 const inflightOptions = new WeakMap<Gw, Map<string, Promise<ModelOptionsResult>>>()
 
 const sidKey = (sid: string | null) => sid ?? ''
@@ -25,9 +25,15 @@ export function rememberCaps(providers: readonly ModelOptionProvider[]) {
   }
 }
 
-/** The last `model.options` payload fetched on `gw` for session `sid` (for stale-while-revalidate picker opens). */
+/** Rows travel across sessions in this pane; the current mark does not. */
 export function cachedModelOptions(gw: Gw, sid: string | null): ModelOptionsResult | undefined {
-  return optionsCache.get(gw)?.get(sidKey(sid))
+  const cached = optionsCache.get(gw)
+
+  if (!cached || cached.sid === sidKey(sid)) {
+    return cached?.options
+  }
+
+  return { providers: (cached.options.providers ?? []).map(p => ({ ...p, is_current: false })) }
 }
 
 /** Fetches `model.options` on `gw` for `sid`, deduplicating concurrent calls per session and caching the result. */
@@ -48,14 +54,7 @@ export async function fetchModelOptions(gw: Gw, sid: string | null): Promise<Mod
   const req = rpc(gw, 'model.options', sid ? { session_id: sid } : {})
     .then(r => {
       rememberCaps(r.providers ?? [])
-      let cache = optionsCache.get(gw)
-
-      if (!cache) {
-        cache = new Map()
-        optionsCache.set(gw, cache)
-      }
-
-      cache.set(key, r)
+      optionsCache.set(gw, { options: r, sid: key })
 
       return r
     })

@@ -24,6 +24,7 @@ import type { LinkedPrs } from '../prs/linked.js'
 import type { PrRef } from '../prs/links.js'
 import { forgetPrList } from '../prs/listFile.js'
 import type { NoticeEntry } from '../model.js'
+import { cachedModelOptions, loadCaps } from '../modelCaps.js'
 import { openHelp } from '../overlays/help.js'
 import type { Overlay } from '../overlays/overlay.js'
 import type { Cron } from '../processes/cron.js'
@@ -156,6 +157,13 @@ export class App implements ChatPorts {
     this.processes.poke()
     this.#frame()
     this.#surface.focus(INPUT_ID)
+    s.timers.timeout(() => {
+      const sid = this.session.ref.live
+
+      if (sid && !cachedModelOptions(this.#gw, sid)) {
+        void loadCaps(this.#gw, sid)
+      }
+    }, 1000)
     // Keys and Tern events until the pane closes, each followed by a render; then the app quits.
     void runInput(this.#tern, {
       after: () => this.changed(),

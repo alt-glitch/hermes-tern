@@ -295,6 +295,7 @@ export class AppActions {
       awaitingStartup: this.#cx.attachments.awaitingStartup,
       busy: activity.busy !== null,
       compacting: activity.compacting !== undefined,
+      pendingModel: this.#cx.state.pendingModel,
       sid: this.#cx.state.ref.live,
       switching: this.#cx.life.switching
     }

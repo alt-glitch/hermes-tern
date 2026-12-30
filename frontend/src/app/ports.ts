@@ -18,6 +18,7 @@ import type { OverlayHost, Overlay } from '../overlays/overlay.js'
 import type { Cron } from '../processes/cron.js'
 import type { Processes } from '../processes/store.js'
 import type { Automation } from '../session/automation.js'
+import type { PendingModel } from '../session/state.js'
 import type { ThemeMode } from '../settings.js'
 import type { Transcript } from '../transcript/store.js'
 import type { Busy } from '../turn/activity.js'
@@ -31,6 +32,7 @@ export interface SessionView {
    * tier shows the change before the gateway's next session.info confirms it.
    */
   info: SessionInfo | null
+  pendingModel?: PendingModel
 }
 
 /** Everything the app lends; a consumer takes `Pick<ChatPorts, …>` of it. */

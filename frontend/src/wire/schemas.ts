@@ -15,6 +15,20 @@ import type { Counters } from '../model.js'
 /** `schema`, or undefined when the field is missing or not that shape (the old code read it unchecked). */
 export const loose = <T>(schema: z.ZodMiniType<T>) => z.catch(z.optional(schema), undefined)
 
+export const modelOutcome = z.object({
+  operation: loose(z.string()),
+  model: loose(z.string()),
+  provider: loose(z.string()),
+  status: loose(z.string()),
+  confirm: loose(z.string()),
+  confirm_required: loose(z.boolean()),
+  confirm_message: loose(z.string()),
+  reason: loose(z.string()),
+  detail: loose(z.string())
+})
+
+export type ModelOutcome = z.infer<typeof modelOutcome>
+
 /** Keeps the items `item` reads and drops the rest. */
 export function rowsOf<T>(item: z.ZodMiniType<T>, items: readonly unknown[]): T[] {
   return items.flatMap(raw => {

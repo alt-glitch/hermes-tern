@@ -264,7 +264,7 @@ export async function mutateSession(
 /** Parsed `/model` arguments: the session mutation payload plus whether `--global` saves the default. */
 export interface ParsedModelArg {
   global: boolean
-  payload: Record<string, string>
+  payload: { model: string; provider?: string }
 }
 
 /** Parses `<model> [--provider <slug>] [--session] [--global]`. */
@@ -276,7 +276,7 @@ export function parseModelArg(arg: string): ParsedModelArg {
     throw new Error('Usage: /model <name> [--provider <slug>] [--global]')
   }
 
-  const payload: Record<string, string> = { model }
+  const payload: ParsedModelArg['payload'] = { model }
   let global = false
 
   for (let flag = parts.shift(); flag !== undefined; flag = parts.shift()) {
@@ -293,7 +293,7 @@ export function parseModelArg(arg: string): ParsedModelArg {
     const value = parts[0]
 
     if (flag === '--provider' && value && !value.startsWith('--')) {
-      payload['provider'] = value
+      payload.provider = value
       parts.shift()
 
       continue
@@ -303,9 +303,4 @@ export function parseModelArg(arg: string): ParsedModelArg {
   }
 
   return { global, payload }
-}
-
-/** `<model> [--provider <slug>] [--session]` as the model mutation's payload. */
-export function modelPayload(arg: string): Record<string, string> {
-  return parseModelArg(arg).payload
 }
