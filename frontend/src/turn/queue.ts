@@ -3,7 +3,7 @@
 // rows of it. The dock's queued rows, Alt+Up and Edit (back into the composer), Alt+Enter and
 // Steer (into the running turn) and the drain once the session is idle all act here. App decides when a prompt is held or admitted.
 
-import { type LiveSessionId, newInputId } from '../core/ids.js'
+import { type DurableSessionId, type LiveSessionId, newInputId } from '../core/ids.js'
 import { errorText } from '../core/errors.js'
 import type { Image } from '../draft/attachments.js'
 import type { NoticeEntry } from '../model.js'
@@ -73,12 +73,43 @@ export interface QueueHost {
 export class PromptQueue {
   /** Prompts held here until they can be sent: no session yet, or a switch in flight. */
   #held: Held[] = []
+  readonly #unsent = new Map<DurableSessionId, Prompt[]>()
   /** The shared gateway's queue for this session: its FIFO, this pane's admissions, the bubbles they owe. */
   readonly server = new ServerQueue<Admitted>()
   readonly #host: QueueHost
 
   constructor(host: QueueHost) {
     this.#host = host
+  }
+
+  recover({ owner }: SessionTicket, prompt: Prompt) {
+    const host = this.#host
+    const current = host.ticket()
+
+    if (owner && (!current.sid || current.owner !== owner)) {
+      this.#unsent.set(owner, [...this.#unsent.get(owner) ?? [], prompt])
+      host.transcript.notice(`Not sent. Reopen ${owner} in this pane to recover your message.`, 'warning')
+    } else {
+      host.restore(prompt)
+      host.transcript.notice('Not sent. Your message is back in the composer.', 'warning')
+    }
+
+    host.changed()
+  }
+
+  recoverDraft(owner: DurableSessionId) {
+    const prompts = this.#unsent.get(owner)
+
+    if (prompts) {
+      this.#unsent.delete(owner)
+
+      // Restore prepends, so the oldest message goes back last, before any newer draft.
+      for (const prompt of prompts.reverse()) {
+        this.#host.restore(prompt)
+      }
+
+      this.#host.transcript.notice('Unsent input restored to the composer. Check the model before sending.', 'warning')
+    }
   }
 
   /** The held prompts, oldest first. */
@@ -155,8 +186,12 @@ export class PromptQueue {
     const ticket = host.ticket()
     const ready = sent === undefined ? await host.expanded(sid, prompt) : { images: prompt.images, text: sent }
 
-    if (!ready || !ticket.isCurrent()) {
+    if (!ready) {
       return
+    }
+
+    if (ticket.signal.aborted || !ticket.isCurrent()) {
+      return this.recover(ticket, prompt)
     }
 
     const own: OwnAdmission<Admitted> = {
@@ -190,10 +225,12 @@ export class PromptQueue {
       if (own.admission.kind === 'submitting') {
         this.server.drop(own)
 
-        if (ticket.isCurrent()) {
-          host.transcript.notice(`Not queued: ${errorText(error)}. Your message is back in the composer.`, 'error')
-          host.restore(prompt)
+        if (ticket.signal.aborted || !ticket.isCurrent()) {
+          return this.recover(ticket, prompt)
         }
+
+        host.transcript.notice(`Not queued: ${errorText(error)}. Your message is back in the composer.`, 'error')
+        host.restore(prompt)
       }
     }
 

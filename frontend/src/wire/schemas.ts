@@ -16,6 +16,7 @@ import type { Counters } from '../model.js'
 export const loose = <T>(schema: z.ZodMiniType<T>) => z.catch(z.optional(schema), undefined)
 
 export const modelOutcome = z.object({
+  committed_model: loose(z.string()),
   operation: loose(z.string()),
   model: loose(z.string()),
   provider: loose(z.string()),

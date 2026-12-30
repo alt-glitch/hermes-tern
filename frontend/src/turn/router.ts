@@ -134,23 +134,21 @@ export class PromptRouter {
     const host = this.#host
     const { pendingModel } = host.gates()
 
-    if (!pendingModel) {
+    if (!pendingModel?.admission) {
       return false
     }
 
     const ticket = host.ticket()
     host.transcript.notice(`Waiting for ${pendingModel.model} before sending.`)
     host.changed()
-    void pendingModel.done.then(applied => {
+    void pendingModel.admission.promise.then(accepted => {
       const { switching, pendingModel: next } = host.gates()
 
       if (ticket.signal.aborted) {
-        host.transcript.notice(`Not sent to ${pendingModel.model}: the session changed.`, 'warning')
-
-        return host.changed()
+        return host.queue.recover(ticket, prompt)
       }
 
-      if (applied && !next && !switching) {
+      if (accepted && (!next || next === pendingModel) && !switching) {
         return resume()
       }
 
@@ -167,13 +165,13 @@ export class PromptRouter {
    * turn runs, as `mode` says.
    */
   route(prompt: Prompt, mode: BusyMode) {
-    if (this.#waitForModel(prompt, () => this.route(prompt, mode))) {
-      return
-    }
-
     switch (canSend(this.#host.gates()).kind) {
       case 'hold':
-        return this.#host.queue.hold(prompt)
+        if (!this.#waitForModel(prompt, () => this.route(prompt, mode))) {
+          this.#host.queue.hold(prompt)
+        }
+
+        return
 
       case 'busy':
         return void this.#busyInput(prompt, mode)
@@ -213,13 +211,21 @@ export class PromptRouter {
 
     const ready = await this.expanded(sid, prompt)
 
-    if (!ready || !ticket.isCurrent()) {
+    if (!ready) {
       return
+    }
+
+    if (ticket.signal.aborted || !ticket.isCurrent()) {
+      return host.queue.recover(ticket, prompt)
     }
 
     const r = await (mode === 'steer' ? steerTurn : redirectTurn)(host.gw, sid, ready.text)
 
-    if (!ticket.isCurrent()) {
+    if (ticket.signal.aborted || !ticket.isCurrent()) {
+      if (!r.ok) {
+        host.queue.recover(ticket, prompt)
+      }
+
       return
     }
 
@@ -317,6 +323,7 @@ export class PromptRouter {
       return
     }
 
+    const ticket = host.ticket()
     const { images } = prompt
     const text = prompt.text || (images.length ? IMAGE_ONLY_PROMPT : '')
     const attachments = images.map(({ mime, path }) => ({ mime, path }))
@@ -336,8 +343,13 @@ export class PromptRouter {
     }).catch((error: Error) => {
       // Back to the composer, not re-sent: a timeout may come after the gateway admitted it. Once
       // its turn started (message.start took the row), the row is the turn's and stays.
-      host.transcript.notice(`Not sent: ${error.message}. Your message is back in the composer.`, 'error')
       host.activity.endBusy(row)
+
+      if (ticket.signal.aborted) {
+        return host.queue.recover(ticket, prompt)
+      }
+
+      host.transcript.notice(`Not sent: ${error.message}. Your message is back in the composer.`, 'error')
       host.restore(prompt)
       host.queue.drain()
       host.changed()

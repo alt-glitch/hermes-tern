@@ -161,7 +161,7 @@ function recordingHost() {
     notices: { reset: rec('notices.reset') },
     processes: { poke: rec('processes.poke') },
     prs: { adopt: rec('prs.adopt') },
-    queue: { server: { reset: rec('queue.reset') } },
+    queue: { recoverDraft: () => undefined, server: { reset: rec('queue.reset') } },
     readBusyMode: rec('readBusyMode'),
     restoreCompactions: rec('restoreCompactions'),
     reportCwd: rec('reportCwd'),

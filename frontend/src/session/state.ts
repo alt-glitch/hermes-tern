@@ -8,7 +8,7 @@ import { EMPTY_PROMPT_SUGGESTION } from '@hermes/shared/prompt-suggestion'
 
 import type { SessionView } from '../app/ports.js'
 import { Epoch, type Ticket } from '../core/epoch.js'
-import { type LiveSessionId, NO_SESSION, type SessionIds } from '../core/ids.js'
+import { type DurableSessionId, type LiveSessionId, NO_SESSION, type SessionIds, type StoredSessionId } from '../core/ids.js'
 import type { BusyMode } from '../turn/serverQueue.js'
 import type { ModelOutcome } from '../wire/schemas.js'
 
@@ -16,21 +16,23 @@ import type { ModelOutcome } from '../wire/schemas.js'
 export interface SessionTicket extends Ticket {
   /** The runtime id shown when the ticket was taken. */
   readonly sid: LiveSessionId | null
+  readonly owner: DurableSessionId | null
 }
 
 /**
  * A ticket for the session `shown()` names now: current while it names that session again. A
  * reattach that keeps the runtime id makes it current again; `signal` stays aborted once it ended.
  */
-export function sessionTicket(shown: () => LiveSessionId | null, signal: AbortSignal): SessionTicket {
+export function sessionTicket(shown: () => LiveSessionId | null, signal: AbortSignal, stored: StoredSessionId | null = null): SessionTicket {
   const sid = shown()
 
-  return { isCurrent: () => shown() === sid, signal, sid }
+  return { isCurrent: () => shown() === sid, owner: stored ?? sid, signal, sid }
 }
 
 export interface PendingModel {
   readonly model: string
-  readonly done: Promise<boolean>
+  readonly done: Promise<void>
+  admission?: PromiseWithResolvers<boolean>
   deferred?: (outcome: ModelOutcome | null) => void
 }
 
@@ -57,6 +59,7 @@ export class SessionState implements SessionView {
 
   set ref(ref: SessionIds) {
     if (ref.live !== this.#ref.live) {
+      this.pendingModel?.admission?.resolve(false)
       this.pendingModel?.deferred?.(null)
       delete this.pendingModel
       this.suggestion = EMPTY_PROMPT_SUGGESTION
@@ -99,6 +102,6 @@ export class SessionState implements SessionView {
 
   /** A ticket for the session shown now: current while the view shows it. */
   ticket(): SessionTicket {
-    return sessionTicket(() => this.#ref.live, this.#shown.current().signal)
+    return sessionTicket(() => this.#ref.live, this.#shown.current().signal, this.#ref.stored)
   }
 }

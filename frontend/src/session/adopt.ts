@@ -60,7 +60,7 @@ export interface AdoptHost {
   readonly notices: Pick<NoticeStrip, 'reset'>
   readonly processes: Pick<Processes, 'poke'>
   readonly prs: Pick<LinkedPrs, 'adopt'>
-  readonly queue: { readonly server: Pick<PromptQueue['server'], 'reset'> }
+  readonly queue: Pick<PromptQueue, 'recoverDraft'> & { readonly server: Pick<PromptQueue['server'], 'reset'> }
   readonly sheets: Pick<PromptSheets, 'dropAll'>
   readonly sidebar: Pick<Sidebar, 'adopt'>
   readonly title: Pick<SessionTitle, 'adopt'>
@@ -175,6 +175,7 @@ export function adoptSteps(host: AdoptHost): readonly Adoptable[] {
     // A connect card the session's tool still waits on comes back on its call (after the turn's
     // rows: a row the history lacks is added to the running turn).
     { adopt: ({ r, ref }) => host.connect.restore(r.pending_connection, ref.live) },
+    { adopt: ({ ref }) => host.queue.recoverDraft(durable(ref)) },
     { adopt: () => host.changed() }
   ]
 }

@@ -102,7 +102,9 @@ async function requestModel(host: ModelsHost, target: ModelTarget, pick: Pending
     return null
   }
 
-  // A busy-session receipt records intent only. The owner resolves it at the turn boundary.
+  // The owner applies this durable pick before claiming the next queued turn.
+  pick.admission?.resolve(true)
+  delete pick.admission
   host.transcript.notice(`Requested ${pick.model} for the next turn.`)
   host.changed()
 
@@ -187,23 +189,27 @@ async function applyModel(host: ModelsHost, target: ModelTarget, pick: PendingMo
 export async function switchModel(host: ModelsHost, target: ModelTarget) {
   const { session } = host
   const previous = session.pendingModel
-  const { promise, resolve } = Promise.withResolvers<boolean>()
-  const pick: PendingModel = { done: promise, model: target.payload.model }
+  const { promise, resolve } = Promise.withResolvers<void>()
+  const pick: PendingModel = { admission: Promise.withResolvers<boolean>(), done: promise, model: target.payload.model }
   session.pendingModel = pick
+  previous?.admission?.resolve(false)
   previous?.deferred?.(null)
   host.changed()
 
   try {
     // A second choice must take the first write's new revision, not race its retry.
     await previous?.done
-    resolve(session.pendingModel === pick && (await applyModel(host, target, pick)))
+    const applied = session.pendingModel === pick && (await applyModel(host, target, pick))
+    pick.admission?.resolve(applied)
   } catch (error) {
     if (session.pendingModel === pick) {
       host.transcript.notice(`Could not switch to ${pick.model}: ${errorText(error)}`, 'error')
     }
 
-    resolve(false)
+    pick.admission?.resolve(false)
   } finally {
+    resolve()
+
     if (session.pendingModel === pick) {
       delete session.pendingModel
       host.changed()

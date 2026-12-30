@@ -1,6 +1,8 @@
 // App tests: Enter while a turn runs (busy_input_mode) and prompts around a compaction.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { storedSessionId } from '../core/ids.js'
+
 import { type App, busy, settle, setup } from './appSetup.js'
 import { given, key, must, type Reply } from './fakes.js'
 
@@ -231,5 +233,69 @@ describe('App: Enter while a turn runs (busy_input_mode)', () => {
     await press(key('enter'))
     await vi.waitFor(() => expect(sent('prompt.submit')).toHaveLength(1))
     expect(sent('session.steer')).toEqual([])
+  })
+})
+
+describe('App: prompts during a model pick', () => {
+  it('steers and redirects the running turn, and queues at the deferred receipt rather than turn end', async () => {
+    const receipt = Promise.withResolvers<unknown>()
+    const { app, emit, press, sent, type } = setup({
+      'prompt.submit': () => ({ admission_id: 'a1', status: 'queued' }),
+      'session.mutate': () => receipt.promise,
+      'session.redirect': () => ({ status: 'redirected' }),
+      'session.resume': () => ({ execution_generation: 7, revision: 1 }),
+      'session.steer': () => ({ status: 'queued' })
+    })
+    given.info(app, { model: 'original' })
+    given.busy(app.stores, { ...busy })
+    await type('/model next')
+    await press(key('enter'))
+    await type('later')
+    await press(key('enter'))
+    expect(sent('prompt.submit')).toEqual([])
+    receipt.resolve({ model: 'next', status: 'deferred' })
+    await settle()
+    expect.soft(sent('prompt.submit')).toMatchObject([{ queued: true, text: 'later' }])
+    await type('another')
+    await press(key('enter'))
+    app.stores.state.busyMode = 'steer'
+    await type('now')
+    await press(key('enter'))
+    app.stores.state.busyMode = 'interrupt'
+    await type('instead')
+    await press(key('enter'))
+    expect.soft(sent('session.steer')).toMatchObject([{ text: 'now' }])
+    expect.soft(sent('session.redirect')).toMatchObject([{ text: 'instead' }])
+    expect.soft(sent('prompt.submit')[1]).toMatchObject({ queued: true, text: 'another' })
+    emit('event', { payload: { model: 'original', operation: 'model', status: 'refused', target_model: 'next' }, session_id: 's1', type: 'session.updated' })
+    await settle()
+    expect(app.transcript.entries).toContainEqual(expect.objectContaining({ text: expect.stringMatching(/queued.*original/i) }))
+  })
+
+  it('recovers unsent text and images only for their stored session without losing a newer draft', async () => {
+    const receipt = Promise.withResolvers<unknown>()
+    const { app, attach, emit, press, sent, type } = setup({
+      'session.mutate': () => receipt.promise,
+      'session.resume': p => ({ execution_generation: 1, revision: 1, session_id: crypto.randomUUID(), stored_session_id: p['session_id'] })
+    })
+    const original = storedSessionId('original')
+    await app.stores.life.reload(original)
+    await type('/model next')
+    await press(key('enter'))
+    await attach()
+    await type('unsent')
+    await press(key('enter'))
+    await type('newer')
+    expect(sent('session.mutate')).toHaveLength(1)
+    emit('exit', null)
+    receipt.reject(new Error('offline'))
+    await settle()
+    await app.stores.life.reload(storedSessionId('other'))
+    expect(app.stores.composer.text).toBe('newer')
+    expect(app.stores.attachments.items).toEqual([])
+    await app.stores.life.reload(original)
+    expect(sent('prompt.submit')).toEqual([])
+    expect.soft(app.stores.composer.text).toBe('unsent\nnewer')
+    expect(app.stores.attachments.items).toMatchObject([{ path: '/uploads/1.png' }])
   })
 })

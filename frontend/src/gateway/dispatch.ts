@@ -15,7 +15,7 @@ import { chromeHandlers, type ChromeCx } from './handlers/chrome.js'
 import { connectionHandlers, type ConnectionsCx } from './handlers/connections.js'
 import { processHandlers, type ProcessesCx } from './handlers/processes.js'
 import { promptHandlers, type PromptsCx } from './handlers/prompts.js'
-import { sessionHandlers, type SessionCx } from './handlers/session.js'
+import { modelUpdate, sessionHandlers, type SessionCx } from './handlers/session.js'
 import { turnHandlers, type TurnCx } from './handlers/turn.js'
 
 /** An event type the gateway contract declares. */
@@ -70,14 +70,10 @@ export function dispatcher(cx: EventCx, unknown: (type: string) => void = () => 
     }
 
     // The shared owner finishes deferred picks on session.updated, outside the generated event union.
-    if (String(ev.type) === 'session.updated' && cx.session.pendingModel?.deferred) {
+    if (String(ev.type) === 'session.updated') {
       const update = modelOutcome.safeParse(ev.payload)
 
-      if (update.success && update.data.operation === 'model') {
-        cx.session.pendingModel.deferred(update.data)
-      }
-
-      return 'quiet'
+      return update.success && update.data.operation === 'model' ? modelUpdate(update.data, cx) : 'quiet'
     }
 
     // Own keys only: a type such as `constructor` names no handler.

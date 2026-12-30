@@ -86,9 +86,8 @@ export class SessionLifecycle {
     const since = this.#switches.since()
 
     return {
-      isCurrent: () => session.isCurrent() && !(this.#switches.pending && !since.isCurrent()),
-      signal: session.signal,
-      sid: session.sid
+      ...session,
+      isCurrent: () => session.isCurrent() && !(this.#switches.pending && !since.isCurrent())
     }
   }
 
