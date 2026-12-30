@@ -1004,8 +1004,8 @@ export const STYLES = css`
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
-    -webkit-mask: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
-    mask: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+    -webkit-mask: linear-gradient(to bottom, var(--t1) calc(100% - 28px), transparent);
+    mask: linear-gradient(to bottom, var(--t1) calc(100% - 28px), transparent);
   }
 
   [data-role='hermes.home.top'] {
@@ -1038,35 +1038,35 @@ export const STYLES = css`
     padding: 2px 10px 2px 8px;
     border-radius: 999px;
     font: 600 12.5px/20px var(--sans) !important;
-    background: var(--fill-2);
+    background: var(--l1);
     color: var(--t2);
   }
 
   [data-role='hermes.home.pill'][data-tone='warning'] {
-    background: var(--warn-tint, var(--fill-2));
-    color: var(--warn-ink, var(--t1));
+    background: color-mix(in srgb, var(--warn) 14%, transparent);
+    color: var(--t1);
   }
 
   [data-role='hermes.home.pill'][data-tone='accent'] {
-    background: var(--accent-tint, var(--fill-2));
-    color: var(--accent-ink, var(--t1));
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent-ink);
   }
 
   [data-role='hermes.home.pill'][data-tone='info'] {
-    background: var(--live-tint, var(--fill-2));
-    color: var(--live-ink, var(--t1));
+    background: color-mix(in srgb, var(--sf-c-info, var(--accent)) 12%, transparent);
+    color: var(--t1);
   }
 
   [data-role='hermes.home.rows'] .sf-item {
     min-height: 32px;
     padding: 0 8px !important;
-    border-radius: var(--r-ctl, 8px);
+    border-radius: 8px;
     font: 400 14px/32px var(--sans) !important;
     cursor: pointer;
   }
 
   [data-role='hermes.home.rows'] .sf-item:hover {
-    background: var(--fill-2) !important;
+    background: var(--l1) !important;
   }
 
   [data-role='hermes.home.rows'] .sf-item .sf-item-value {
@@ -1102,7 +1102,7 @@ export const STYLES = css`
   [data-role='hermes.home.notes'] {
     padding: 10px 12px !important;
     border-radius: 12px;
-    background: var(--bg-4);
+    background: var(--card);
     box-shadow: inset 0 0 0 1px var(--l1);
   }
 

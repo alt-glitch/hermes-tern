@@ -80,9 +80,9 @@ describe('Theme', () => {
 })
 
 describe('STYLES', () => {
-  // The vars Tern derives from the user's omp theme (and its fonts/layout): a color named any other way
-  // stays put when the theme changes.
-  const TERN = /^(t[1-4]|l[1-4]|accent|accent-ink|accent-fill|ok|warn|bad|ink[2-4]?|card|raise|panel|page|code-bg|chip-bg|well|well-line|pop-bg|rd-measure|rd-composer|sf-card-bg|sf-shade|sf-c-[a-z]+|sans|mono)$/
+  // The vars Tern derives from the user's omp theme (and its fonts/layout, the pane's height and the
+  // dock's among them): a color named any other way stays put when the theme changes.
+  const TERN = /^(t[1-4]|l[1-4]|accent|accent-ink|accent-fill|ok|warn|bad|ink[2-4]?|card|raise|panel|page|code-bg|chip-bg|well|well-line|pop-bg|rd-measure|rd-composer|tv-h|tv-py|tv-dock-h|sf-card-bg|sf-shade|sf-c-[a-z]+|sans|mono)$/
 
   it("paints only with Tern's theme vars, so a theme change repaints the plugin too", () => {
     expect(STYLES).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(|(?<![\w-])(white|black)(?![\w-])/i)
