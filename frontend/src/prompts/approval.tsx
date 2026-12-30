@@ -17,6 +17,12 @@ const ALLOW_SCOPES = [
   { id: 'always', label: 'Always allow', typed: 'a' }
 ] as const satisfies readonly { id: Exclude<ApprovalChoice, 'deny'>; label: string; typed: string }[]
 
+/**
+ * How long typing must have stopped before a key can answer or move the scope. A sheet that opens
+ * while the user types a message takes the rest of its keys, and `a` among them would allow for good.
+ */
+export const TYPING_PAUSE_MS = 500
+
 function isApprovalChoice(value: unknown, offered: readonly ApprovalChoice[]): value is ApprovalChoice {
   return typeof value === 'string' && offered.some(c => c === value)
 }
@@ -29,6 +35,8 @@ export function approvalOverlay(host: OverlayHost, prompt: ApprovalPrompt): Over
   const key = promptKey(req.id)
   const sending: Sending = { busy: false, error: '' }
   let selected = 0
+  /** When the sheet came on top, or the last key since that belongs to a message being typed. */
+  let typedAt = Date.now()
 
   const answer = (choice: ApprovalChoice) => answerWith(host, overlay, req, sending, { choice } satisfies ApprovalResult)
   // After a refused answer, Esc closes the sheet unanswered: a retry may never land (a stale turn).
@@ -91,42 +99,31 @@ export function approvalOverlay(host: OverlayHost, prompt: ApprovalPrompt): Over
         </col>
       </overlay>
     ),
+    onReveal: () => {
+      typedAt = Date.now()
+    },
     onKey: k => {
       if (isCtrlC(k) || k.name === 'escape') {
         decline()
-      } else if (k.name === 'enter') {
+
+        return true
+      }
+
+      const typing = Date.now() - typedAt < TYPING_PAUSE_MS
+      const next = !typing && useScopes ? moved(k, selected, scopes.length) : undefined
+      const plain = !typing && !k.ctrl && !k.meta && !k.alt
+      const typed = plain ? (k.name === 'n' ? 'deny' : scopes.find(s => s.typed === k.name)?.id) : undefined
+
+      if (next !== undefined) {
+        selected = next
+        host.changed()
+      } else if (typed) {
+        answer(typed)
+      } else if (k.name !== 'enter') {
+        // Part of a message. Enter leaves the clock alone, so pressing it again works.
+        typedAt = Date.now()
+      } else if (!typing) {
         answer(currentScope())
-      } else if (useScopes && scopes.length > 1) {
-        const next = moved(k, selected, scopes.length)
-
-        if (next !== undefined) {
-          selected = next
-          host.changed()
-
-          return true
-        }
-
-        if (!k.ctrl && !k.meta && !k.alt) {
-          if (k.name === 'n') {
-            answer('deny')
-          } else {
-            const match = scopes.find(s => s.typed === k.name)
-
-            if (match) {
-              answer(match.id)
-            }
-          }
-        }
-      } else if (!k.ctrl && !k.meta && !k.alt) {
-        if (k.name === 'n') {
-          answer('deny')
-        } else {
-          const match = scopes.find(s => s.typed === k.name)
-
-          if (match) {
-            answer(match.id)
-          }
-        }
       }
 
       return true

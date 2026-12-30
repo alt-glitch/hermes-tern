@@ -5,14 +5,18 @@
 import { readFileSync } from 'node:fs'
 
 import type { Key } from '@stencil-hq/tern'
-import { expect } from 'vitest'
+import { expect, vi } from 'vitest'
 
+import { TYPING_PAUSE_MS } from '../prompts/approval.js'
 import { parseJson, record } from '../wire/json.js'
 
 import { type Call, FakeGateway, fakeTern, key, type Reply, settle } from './fakes.js'
 
-/** One scripted step: type text, press a key, or feed the next `feed` lines of the fixture. */
-export type Step = { type: string } | { press: string; mods?: Partial<Key> } | { feed: number }
+/**
+ * One scripted step: type text, press a key (`rested`: after the pause an approval's key needs), or
+ * feed the next `feed` lines of the fixture.
+ */
+export type Step = { type: string } | { press: string; mods?: Partial<Key>; rested?: true } | { feed: number }
 
 export interface Replay {
   /** The fixture's name under fixtures/ (no extension). */
@@ -127,14 +131,14 @@ export const replays: Record<string, Replay> = {
       { type: 'clean up' },
       { press: 'enter' },
       { feed: 3 },
-      { press: 'y', mods: { text: 'y' } },
+      { press: 'y', mods: { text: 'y' }, rested: true },
       { feed: 2 },
       { feed: 1 },
       { press: 'down' },
       { press: 'enter' },
       { feed: 1 },
       { feed: 1 },
-      { press: 'n', mods: { text: 'n' } },
+      { press: 'n', mods: { text: 'n' }, rested: true },
       { feed: 1 }
     ]
   }
@@ -225,6 +229,10 @@ export async function replay({ fixture: name, replies, steps }: Replay): Promise
         await press(key(ch, { text: ch }))
       }
     } else {
+      if (step.rested) {
+        vi.setSystemTime(Date.now() + TYPING_PAUSE_MS)
+      }
+
       await press(key(step.press, step.mods))
     }
 
