@@ -111,6 +111,21 @@ With more than two prompts queued, the next prompt stays visible. Click **more q
 | `/changes` | The working tree's diff |
 | `/prs [N]` | Pull requests, or PR #N |
 | `/theme` | Paint the chat in Tern's colors, Nous colors or the Hermes skin |
+| `/experiments` | Turn experimental features on or off (`/experiments home on`) |
+
+### Home screen (experimental)
+
+Off until you turn it on in `/experiments`. Then a new chat opens on a briefing around the composer:
+
+- **While you were away:** chats that worked an hour or more on their own, such as an overnight run or a cron job. **Catch me up** asks the session's model to read them and check what they left behind against git and gh. The brief comes back as a capsule, one tagged line per thread, the problems and the next move.
+- **Needs you:** chats waiting on your answer.
+- **Final look:** chats that finished while you weren't watching.
+- **Working:** chats running now.
+- **Today:** the chat to pick up.
+- **Sticky notes:** right-click a prompt or an answer and choose **Save as note**.
+- **Recent chats.**
+
+**Daily note**, **One thing** and **Ask first** choose how much of it shows. The home keeps its notes and when you last looked at each chat in `$HERMES_HOME/hermes-tern/home.json`.
 
 ### Figures
 
@@ -190,7 +205,7 @@ This section lists what the plugin does beyond drawing the chat, so you can deci
 | **Commands** | The agent's shell commands get the chat's Tern pane variables (`TERN_PANE` and the window's) in their environment, through Hermes' per-session environment, in sessions that a Tern pane shows. The command itself is not changed: the approval sheet shows exactly what runs. `!cmd` and `{!cmd}` in the composer run through Hermes' own `shell.exec`, so its dangerous-command refusal applies. They run only when you type them: a pasted `{!cmd}` never runs. The composer's `/` commands are Hermes' own. |
 | **Processes** | `hermes tern` runs the frontend with Node, and the frontend runs `hermes gateway attach` each time it connects. A pasted image is read with `osascript` on macOS and with `hermes clipboard image` elsewhere. Opening the sidebar, a file or the pull requests beside the chat runs Tern's own `tern` CLI (`tern plugin list` checks for the `prs` plugin first). With `-w`, Hermes' own worktree functions run `git` in the repository. After a reply that has a mermaid or svg figure, the gateway runs `figure_check.py` in a `uv` subprocess, one at a time, with the figure's text on its standard input. |
 | **Reads outside its data** | Hermes' session database, read-only, from the plugin's Python half through Hermes' own `hermes_state` API: a conversation's compression lineage, its subagents' parents and the session a pane resumes. The frontend opens no Hermes file: sessions, transcripts and subagents come from the gateway. The output of the session's background processes, and the log files that their commands write to (for charts). The files you open from the chat. |
-| **Stored data** | `$HERMES_HOME/plugin-data/hermes-tern/`: linked pull requests (and each pane's list of them for the `prs` plugin), the conversation each Tern pane last showed (to resume it after a crash) and chart rules. Which pane shows which session (with its Tern variables) is kept in the gateway's memory only. `$HERMES_HOME/hermes-tern/settings.json`: the theme and chart settings. While a chat runs, a temporary file holds the id of the session the pane shows; `hermes tern` reads it when the chat ends and deletes it. |
+| **Stored data** | `$HERMES_HOME/plugin-data/hermes-tern/`: linked pull requests (and each pane's list of them for the `prs` plugin), the conversation each Tern pane last showed (to resume it after a crash) and chart rules. Which pane shows which session (with its Tern variables) is kept in the gateway's memory only. `$HERMES_HOME/hermes-tern/settings.json`: the theme, chart and experiment settings. `$HERMES_HOME/hermes-tern/home.json` (only with the home screen experiment on): its notes, layout, and when each chat was last shown or acted in. While a chat runs, a temporary file holds the id of the session the pane shows; `hermes tern` reads it when the chat ends and deletes it. |
 
 ## How it works
 

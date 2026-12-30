@@ -10,6 +10,7 @@ import { parseModelArg } from '../hermes/mutate.js'
 import type { Entry } from '../model.js'
 import { type AgentsSheetHost, openAgents } from '../overlays/agents.js'
 import { type BackgroundHost, openBackground } from '../overlays/background.js'
+import { isExperiment, openExperiments } from '../overlays/experiments.js'
 import { type ChangesHost, openChanges } from '../overlays/changes.js'
 import { type EffortHost, openEffortPicker } from '../overlays/effort.js'
 import { type ModelsHost, openModelPicker, switchModel } from '../overlays/models.js'
@@ -29,6 +30,7 @@ export type CommandHost = Pick<
   ChatPorts,
   | 'agents'
   | 'attachClipboardImage'
+  | 'experiments'
   | 'attachImagePath'
   | 'busy'
   | 'control'
@@ -41,6 +43,7 @@ export type CommandHost = Pick<
   | 'quit'
   | 'resume'
   | 'setEffort'
+  | 'setExperiment'
   | 'setTheme'
   | 'theme'
   | 'toggleSidebar'
@@ -128,6 +131,26 @@ const COMMANDS: readonly LocalCommand[] = [
       }
 
       host.setTheme(arg)
+    }
+  },
+  {
+    help: 'Turn experimental features on or off: /experiments [home on|off]',
+    name: 'experiments',
+    run: (host, arg) => {
+      const [name = '', state = ''] = arg.trim().split(/\s+/)
+
+      if (!name) {
+        return openExperiments(host)
+      }
+
+      if (!isExperiment(name) || (state !== 'on' && state !== 'off')) {
+        host.transcript.notice('Usage: /experiments [home on|off]', 'warning')
+
+        return
+      }
+
+      host.setExperiment(name, state === 'on')
+      host.transcript.notice(`Experiment ${name} is ${state}.`)
     }
   },
   {

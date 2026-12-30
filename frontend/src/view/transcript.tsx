@@ -33,6 +33,15 @@ export interface TranscriptContext {
   copy(text: string, id: string): void
   /** The entry copied a moment ago, whose copy button shows a check. */
   copied?: string | undefined
+  /** A message's right-click Save as note: keeps `text` as a sticky note on the home. */
+  note?(text: string): void
+}
+
+/** The right-click menu of a prompt or an answer: Save as note, when the app keeps notes. */
+function noteMenu(text: string, cx: TranscriptContext): { onMenu?: Record<string, () => void> } {
+  const note = cx.note
+
+  return text.trim() && note ? { onMenu: { 'save-as-note': () => note(text) } } : {}
 }
 
 const kNode = Symbol('tsp.node')
@@ -95,7 +104,7 @@ function userNode(e: UserEntry, cx: TranscriptContext): JSX.Element {
   const at = new Date(e.at || Date.now())
 
   return (
-    <card key={e.id} role="omp.user" tone="user">
+    <card key={e.id} role="omp.user" tone="user" {...noteMenu(e.text, cx)}>
       <row gap="xs" key="tools" role="omp.user.tools">
         <text
           key="time"
@@ -224,7 +233,7 @@ function turnNode(turn: TurnEntry, id: string, cx: TranscriptContext): JSX.Eleme
   }
 
   return (
-    <col key={turn.id} role="omp.assistant">
+    <col key={turn.id} role="omp.assistant" {...(live ? {} : noteMenu(answer, cx))}>
       {children}
     </col>
   )

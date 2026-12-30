@@ -77,6 +77,10 @@ export class App implements ChatPorts {
   #surface!: SurfaceHost
   /** What each frame draws from (app/frame.ts); set once run() opened the surface. */
   #view: FrameCx | undefined
+  /** The last turn end the home was told this pane showed. */
+  #seenEnd: object | undefined
+  /** The last prompt the home was told the user sent here. */
+  #touchedBy: object | undefined
 
   /** `launch` and `settings` are what entry.ts read once at startup; unset, each reads its default. */
   constructor(tern: Session, gw: GatewayClient, version: string, { launch = readLaunchEnv(), settings = fileSettings() }: { launch?: LaunchEnv; settings?: SettingsSource } = {}) {
@@ -120,6 +124,7 @@ export class App implements ChatPorts {
       actions: this.#act.dock,
       aside: () => this.#tern.caps.features.includes('aside'),
       copies: this.#act,
+      note: text => this.#note(text),
       surface: this.#surface,
       trayEnabled: () => this.#tern.caps.features.includes('tray')
     }
@@ -170,6 +175,7 @@ export class App implements ChatPorts {
     }).then(() => this.#end())
 
     const code = await this.#done.promise
+    s.home.see([this.session.ref.live ?? '', this.session.ref.stored ?? ''])
     // Bounded, as Ink's deferExitForClose: a dead socket must not hold the terminal. The plugin hears
     // that this pane stops showing the session (bounded too; a dead pane counts for nothing anyway).
     await Promise.all([
@@ -207,6 +213,21 @@ export class App implements ChatPorts {
   #reportStatus() {
     const s = this.stores
     const last = this.transcript.entries.findLast(e => e.kind === 'turn')
+
+    const ids = [this.session.ref.live ?? '', this.session.ref.stored ?? '']
+    // A prompt the user sent is them at the keys: what the session does after it, it does on its own.
+    const prompt = this.transcript.entries.findLast(e => e.kind === 'user')
+
+    if (prompt && prompt !== this.#touchedBy) {
+      this.#touchedBy = prompt
+      s.home.touch(ids)
+    }
+
+    // A reply this pane showed is seen: the home's last-look section lists only what finished unwatched.
+    if (last?.end && last.end !== this.#seenEnd) {
+      this.#seenEnd = last.end
+      s.home.see(ids)
+    }
 
     s.programStatus.sync({
       lastTurn: last?.end,
@@ -297,6 +318,21 @@ export class App implements ChatPorts {
 
   resume(id: StoredSessionId): Promise<void> {
     return this.stores.life.resume(id)
+  }
+
+  /** A message's right-click Save as note: `text` becomes a sticky note on the home screen. */
+  #note(text: string) {
+    if (this.stores.home.addNote(text)) {
+      this.notice('Saved as a note. It sticks to the home screen of a new chat.')
+    }
+  }
+
+  get experiments(): { readonly home: boolean } {
+    return this.stores.experiments
+  }
+
+  setExperiment(name: 'home', on: boolean) {
+    this.stores.setExperiment(name, on)
   }
 
   setTheme(mode: ThemeMode) {
