@@ -8,7 +8,7 @@ import { readLaunchEnv } from '../config/env.js'
 import { storedSessionId } from '../core/ids.js'
 import { record } from '../wire/json.js'
 
-import { FakeGateway, fakeTern, given, key, must, stubOverlay } from './fakes.js'
+import { FakeGateway, fakeTern, given, key, must } from './fakes.js'
 
 process.env['HERMES_HOME'] = mkdtempSync(join(tmpdir(), 'hermes-tern-lifecycle-'))
 
@@ -270,7 +270,8 @@ describe('session lifecycle', () => {
     // The tab title goes out as an OSC on stdout.
     vi.spyOn(process.stdout, 'write').mockReturnValue(true)
     gw.handlers.set('session.mutate', p => ({ title: record(p['payload'])?.['title'] }))
-    app.open(stubOverlay('prompt:old'))
+    gw.emit('request', { fail: () => undefined, id: 'old', method: 'sudo', params: { session_id: 's1' }, respond: () => undefined })
+    expect(app.overlays.map(o => o.key)).toEqual(['prompt:old'])
 
     await app.newSession('Release notes')
     await flush()

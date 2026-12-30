@@ -6,6 +6,7 @@ import { sharedPromptRequest } from '../hermes/sharedPrompts.js'
 import { type Overlay, type OverlayHost, OverlayStack } from '../overlays/overlay.js'
 import { promptOverlay, promptTimeoutNotice } from '../overlays/prompts.js'
 import { TYPING_PAUSE_MS } from '../prompts/approval.js'
+import type { PromptSheet } from '../prompts/ask.js'
 import { parsePrompt, type PromptRequest } from '../prompts/parse.js'
 import { promptKey, PromptSheets } from '../prompts/sheets.js'
 
@@ -346,11 +347,17 @@ describe('a shared prompt sheet', () => {
     await settle()
 
     expect(closed).toEqual([])
-    expect(sheetText(overlay)).toMatch(/Not answered: gateway unavailable/)
+    expect(sheetText(overlay)).toMatch(/Not answered \(Only this time\): gateway unavailable/)
 
     overlay.onKey(key('n'))
     expect(request).toHaveBeenLastCalledWith('approval.respond', expect.objectContaining({ choice: 'deny' }))
-    must(replies[1]).resolve({ status: 'resolved' })
+    must(replies[1]).reject(new Error('gateway unavailable'))
+    await settle()
+
+    // Enter gives the failed answer again: a Deny that did not land never turns into an allow.
+    overlay.onKey(key('enter'))
+    expect(request).toHaveBeenLastCalledWith('approval.respond', expect.objectContaining({ choice: 'deny' }))
+    must(replies[2]).resolve({ status: 'resolved' })
     await settle()
     expect(closed).toEqual([overlay])
   })
@@ -378,7 +385,7 @@ describe('a shared prompt sheet', () => {
     await settle()
 
     expect(closed).toEqual([overlay])
-    expect(notices).toEqual(['That question was already answered (by another window, or it timed out).'])
+    expect(notices).toEqual(['Your answer came too late: another screen had already answered, or it had timed out.'])
   })
 })
 
@@ -402,7 +409,7 @@ describe('PromptSheets', () => {
       overlays
     })
 
-    const sheet = (key: string): Overlay => ({ ...open('sudo', {}).overlay, key })
+    const sheet = (key: string): PromptSheet => ({ ...open('sudo', {}).overlay, key })
     const request = (id: string, method = 'clarify', params: Record<string, unknown> = {}): ServerRequest => ({ fail: () => undefined, id, method, params, respond: () => undefined })
     const show = (id: string, method?: string, params?: Record<string, unknown>) => sheets.open(sheet(promptKey(id)), parsed(request(id, method, params)))
     const keys = () => overlays.map(o => o.key)
@@ -416,27 +423,25 @@ describe('PromptSheets', () => {
     expect(open('sudo', {}).overlay.key).toBe(promptKey('r1'))
   })
 
-  it('drop closes the sheet for one request id, and shows says whether it is open', () => {
+  it('drop closes the sheet for one request id, and returns it once', () => {
     const { keys, sheets, show } = stack()
     show('r1')
     show('r2')
 
-    expect(sheets.shows('r1')).toBe(true)
-    sheets.drop('r1')
+    expect(sheets.drop('r1')?.sheet.key).toBe('prompt:r1')
 
     expect(keys()).toEqual(['prompt:r2'])
-    expect(sheets.shows('r1')).toBe(false)
+    expect(sheets.drop('r1')).toBeUndefined()
   })
 
-  it('dropShared closes every shared prompt\'s sheet and keeps a legacy request\'s', () => {
+  it('keepOnly closes the sheets whose request the gateway no longer holds, with a line for each', () => {
     const { keys, sheets, show } = stack()
     show('shared:p1')
     show('r1')
     show('shared:p2')
 
-    sheets.dropShared()
-
-    expect(keys()).toEqual(['prompt:r1'])
+    expect(sheets.keepOnly(new Set(['r1', 'shared:p2']))).toHaveLength(1)
+    expect(keys()).toEqual(['prompt:r1', 'prompt:shared:p2'])
   })
 
   it('dropAll closes every prompt sheet and leaves the other overlays', () => {

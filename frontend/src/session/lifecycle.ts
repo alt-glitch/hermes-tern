@@ -15,6 +15,7 @@ import { optional } from '../core/assert.js'
 import { errorText } from '../core/errors.js'
 import { durable, type DurableSessionId, isLive, type LiveSessionId, type StoredSessionId, storedSessionId } from '../core/ids.js'
 import { missingCapabilities, tooOldNotice } from '../hermes/requirements.js'
+import { sharedPromptId } from '../hermes/sharedPrompts.js'
 import type { PromptSheets } from '../prompts/sheets.js'
 import type { Transcript } from '../transcript/store.js'
 import type { SwitchGate } from '../turn/router.js'
@@ -30,7 +31,7 @@ export interface LifecycleHost {
   readonly gw: Pick<GatewayClient, 'holdAttach' | 'hydrateSharedPrompts' | 'request' | 'settleAttach'>
   readonly state: SessionState
   readonly transcript: Pick<Transcript, 'notice'>
-  readonly sheets: Pick<PromptSheets, 'dropShared'>
+  readonly sheets: Pick<PromptSheets, 'keepOnly'>
   /** The launcher's session to resume (the pane's own after a restart), and the folder a new session starts in. */
   readonly launch: Pick<LaunchEnv, 'create' | 'paneCwd' | 'restored' | 'resume' | 'sessionCwd'>
   /** Whether another live pane shows conversation `id` (the plugin knows: viewers.py). */
@@ -380,9 +381,15 @@ export class SessionLifecycle {
 
       this.#adopt(r)
       snapshot = r
-      // An approval or question already waiting on the session opens its sheet. A sheet from before
-      // the reattach may have been answered or pruned meanwhile (its settled event is not replayed).
-      host.sheets.dropShared()
+      // An approval or question already waiting on the session opens its sheet, or takes up the one
+      // still open from before the reattach. One that is no longer waiting closes: it was answered or
+      // pruned meanwhile (its settled event is not replayed).
+      const waiting = new Set([...(r.prompts ?? []).map(p => sharedPromptId(p.prompt_id)), ...(r.open_requests ?? []).map(q => q.id)])
+
+      for (const line of host.sheets.keepOnly(waiting)) {
+        host.transcript.notice(line, 'warning')
+      }
+
       host.gw.hydrateSharedPrompts(r)
 
       return r

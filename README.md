@@ -74,7 +74,7 @@ A turn shows what the agent does while it works: its reasoning, short notes, and
   </tr>
   <tr>
     <td><b>Live work.</b> Tool runs fold to one line, and the todo list ticks as it goes.</td>
-    <td><b>Approvals.</b> A flagged command asks first. There is one button for each answer, and long commands wrap.</td>
+    <td><b>Approvals.</b> A flagged command asks first. There is one button for each answer, and long commands wrap. If the connection drops, the sheet keeps your choice. If you answer on another screen, the sheet here closes and says so.</td>
   </tr>
   <tr>
     <td><img alt="Three delegated subagents running in the background" src="docs/images/subagents.png"></td>

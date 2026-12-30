@@ -7,17 +7,15 @@
 // question of the call it is.
 
 import type { ClarifyResult } from '@hermes/shared/gateway-events'
-import type { JSX } from '@stencil-hq/tern'
 
 import { Composer } from '../draft/composer.js'
-import type { Overlay, OverlayHost } from '../overlays/overlay.js'
+import type { OverlayHost } from '../overlays/overlay.js'
 import { RECOMMENDED, splitQuestion } from '../tools/ask.js'
 import { actionsRow } from '../view/ui/button.js'
 
-import { answerWith, isCtrlC, moved, type Option, optionList, type Sending, sendingLine } from './ask.js'
+import { Answering, isCtrlC, type KeyHint, keysLine, moved, type Option, optionList, type PromptSheet } from './ask.js'
 import type { ClarifyPrompt, Question } from './parse.js'
 import { promptKey } from './sheets.js'
-
 
 /** One question's answer state, kept while the user moves between questions. */
 interface Draft {
@@ -29,26 +27,6 @@ interface Draft {
   otherOn: boolean
 }
 
-/** One key hint beside the buttons: the keys that do one thing (each a combo), then what they do. */
-type KeyHint = readonly [keys: readonly (readonly string[])[], does: string]
-
-/** The keys the sheet takes right now, in a quiet line beside its buttons. */
-function keysLine(hints: readonly KeyHint[]): JSX.Element {
-  return (
-    <row align="center" gap="md" key="keys" role="hermes.ask.keys">
-      {hints.map(([alternatives, does], i) => (
-        <row align="center" gap="xs" key={`k${i}`}>
-          {alternatives.flatMap((keys, j) => [
-            ...(j ? [<text key={`or${j}`} spans={[{ s: 'dim', t: '/' }]} wrap="none" />] : []),
-            <kbd key={`k${j}`} keys={[...keys]} />
-          ])}
-          <text key="t" spans={[{ s: 'dim', t: does }]} wrap="none" />
-        </row>
-      ))}
-    </row>
-  )
-}
-
 /** The first few words of a question, for its tab. */
 function tabLabel(question: string): string {
   const words = question.replace(/[?.!:]+$/, '').split(/\s+/)
@@ -56,7 +34,7 @@ function tabLabel(question: string): string {
   return words.length > 4 ? `${words.slice(0, 4).join(' ')}…` : words.join(' ')
 }
 
-export function clarifyOverlay(host: OverlayHost, prompt: ClarifyPrompt): Overlay {
+export function clarifyOverlay(host: OverlayHost, prompt: ClarifyPrompt): PromptSheet {
   const { questions, req } = prompt
   const answers = { ...prompt.answers }
   const drafts: Draft[] = questions.map(() => ({
@@ -68,10 +46,10 @@ export function clarifyOverlay(host: OverlayHost, prompt: ClarifyPrompt): Overla
   }))
 
   const key = promptKey(req.id)
-  const sending: Sending = { busy: false, error: '' }
-  const respond = (result: ClarifyResult) => answerWith(host, overlay, req, sending, { ...result })
+  const answer = new Answering(req, host, () => host.close(overlay))
+  const respond = (result: ClarifyResult) => answer.give({ ...result })
   // After a refused answer, Esc closes the sheet unanswered: a retry may never land (a stale turn).
-  const cancel = () => (sending.error ? host.close(overlay) : respond({}))
+  const cancel = () => (answer.stuck ? host.close(overlay) : respond({}))
 
   let step = Math.max(
     0,
@@ -117,11 +95,11 @@ export function clarifyOverlay(host: OverlayHost, prompt: ClarifyPrompt): Overla
   }
 
   /** Records the current question's answer and moves to the next unanswered one, or submits. */
-  const commit = (answer: string | null) => {
+  const commit = (picked: string | null) => {
     const q = questions[step]
 
     if (q) {
-      answers[q.qid] = answer
+      answers[q.qid] = picked
     }
 
     const next = questions.findIndex((other, i) => i > step && !(other.qid in answers))
@@ -207,7 +185,8 @@ export function clarifyOverlay(host: OverlayHost, prompt: ClarifyPrompt): Overla
     host.changed()
   }
 
-  const overlay: Overlay = {
+  const overlay: PromptSheet = {
+    answer,
     key,
     modal: true,
     // Every question at once: an empty answer is the contract's cancel ('' skips on the shared wire).
@@ -295,10 +274,10 @@ export function clarifyOverlay(host: OverlayHost, prompt: ClarifyPrompt): Overla
                 text={d.other.text}
               />
             ) : null}
-            {sendingLine(sending)}
+            {answer.line()}
             {actionsRow(
               [
-                { hint: 'escape', key: 'skip', keys: ['escape'], label: 'Skip', onClick: () => commit(null) },
+                { hint: 'escape', key: 'skip', keys: ['escape'], label: 'Skip', onClick: () => (answer.stuck ? cancel() : commit(null)) },
                 { hint: 'enter', key: 'submit', keys: ['enter'], kind: 'primary', label: last ? 'Submit' : 'Next', onClick: submit }
               ],
               keysLine(hintsOf(q, d))
@@ -318,7 +297,7 @@ export function clarifyOverlay(host: OverlayHost, prompt: ClarifyPrompt): Overla
       const typing = d.typing || !q.choices.length
       const count = q.choices.length + 1
 
-      if (isCtrlC(k) || (k.name === 'escape' && sending.error)) {
+      if (isCtrlC(k) || (k.name === 'escape' && answer.stuck)) {
         // The whole card, not just this question: an empty answer is cancel-all ('' on the shared wire).
         cancel()
       } else if (k.name === 'tab' && questions.length > 1) {
