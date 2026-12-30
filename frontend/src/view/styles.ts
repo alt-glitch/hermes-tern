@@ -1157,19 +1157,20 @@ export const STYLES = css`
     width: 184px;
     min-height: 116px;
     padding: 10px 10px 4px 12px !important;
-    border-radius: 3px 3px 10px 3px;
+    border-radius: 1px;
     position: relative;
     isolation: isolate;
     background: var(--card) !important;
-    box-shadow: 0 1px 2px var(--sf-shade), 0 6px 14px -6px var(--sf-shade), 0 10px 18px -10px var(--sf-shade);
+    box-shadow: 0 1px 1px var(--sf-shade), 0 10px 14px -8px var(--sf-shade), 0 14px 20px -12px var(--sf-shade);
     font: 400 13.5px/19px var(--sans) !important;
     color: var(--t1);
-    transform: rotate(-1deg);
+    transform: rotate(-1.5deg);
     transition: transform 120ms ease-out;
   }
 
-  /* The paper's tint: the theme's warn color at low opacity over the card. A skin's colors are
-     light-dark() pairs, which color-mix() drops in Tern's renderer, so the tint is a layer. */
+  /* The paper: the theme's warn color, lifted toward a sticky note's yellow (brighter, more
+     saturated), as a layer over the card. A skin's colors are light-dark() pairs, which
+     color-mix() drops in Tern's renderer, so the tint is a layer, not a mix. */
   [data-role='hermes.home.sticky']::before {
     content: '';
     position: absolute;
@@ -1177,12 +1178,28 @@ export const STYLES = css`
     z-index: -1;
     border-radius: inherit;
     background: var(--warn);
-    opacity: 0.18;
+    filter: brightness(2.2) saturate(1.6);
+    opacity: 0.5;
     pointer-events: none;
   }
 
+  /* The glue strip along the top, a shade darker, as on a real pad. */
+  [data-role='hermes.home.sticky']::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 18px;
+    background: linear-gradient(var(--t1), transparent);
+    opacity: 0.1;
+    pointer-events: none;
+  }
+
+  [data-role='hermes.home.sticky']:nth-child(3n) {
+    transform: rotate(-0.6deg);
+  }
+
   [data-role='hermes.home.sticky']:nth-child(even) {
-    transform: rotate(0.8deg);
+    transform: rotate(1.2deg);
   }
 
   [data-role='hermes.home.sticky']:hover {
@@ -1195,6 +1212,7 @@ export const STYLES = css`
 
   [data-role='hermes.home.sticky.foot'] .sf-text {
     font-size: 11.5px !important;
+    color: var(--t2) !important;
   }
 
   [data-role='hermes.home.sticky.foot'] .sf-button {
