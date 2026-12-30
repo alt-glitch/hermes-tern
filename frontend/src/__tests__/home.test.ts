@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { Node, View } from '@stencil-hq/tern'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { localCommand } from '../commands/local.js'
+import { type CommandHost, localCommand } from '../commands/local.js'
 import { entryId } from '../core/ids.js'
 import type { HomeCx } from '../home/cx.js'
 import { homeOf, readHome, updateHome } from '../home/file.js'
@@ -218,7 +218,7 @@ describe('home.json', () => {
 
 function store(dir: string) {
   const changed = vi.fn()
-  const home = new HomeStore({ changed, current: () => [], file: join(dir, 'home.json'), gw: stub({}), now: () => NOW, visible: () => true })
+  const home = new HomeStore({ changed, current: () => [], enabled: () => true, file: join(dir, 'home.json'), gw: stub({}), now: () => NOW, visible: () => true })
 
   return { changed, home }
 }
@@ -280,7 +280,7 @@ describe('the home store and its controls', () => {
         ? { next_cursor: null, sessions: [{ id: 'a', message_count: 2, session_id: 'a', title: 'Alpha' }] }
         : { sessions: [] }
     )
-    const home = new HomeStore({ changed: vi.fn(), current: () => [], file: join(dir, 'home.json'), gw: stub({ request }), now: () => NOW, visible: () => true })
+    const home = new HomeStore({ changed: vi.fn(), current: () => [], enabled: () => true, file: join(dir, 'home.json'), gw: stub({ request }), now: () => NOW, visible: () => true })
 
     await home.refresh()
     expect(home.state).toBe('ready')
@@ -290,6 +290,7 @@ describe('the home store and its controls', () => {
     const broken = new HomeStore({
       changed: vi.fn(),
       current: () => [],
+      enabled: () => true,
       file: join(dir, 'home.json'),
       gw: stub({ request: vi.fn(async () => Promise.reject(new Error('down'))) }),
       visible: () => true
@@ -434,5 +435,39 @@ describe('Save as note', () => {
     expect(texts(must(homeNodes(cx({ notes: [] })).map(tree)[1]))).toContain(
       'Nothing pinned yet. Right-click a message and choose Save as note, or save the draft you are typing.'
     )
+  })
+})
+describe('the home experiment', () => {
+  it('reads, keeps and records nothing while it is off', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'home-off-'))
+    const request = vi.fn(async () => ({ sessions: [] }))
+    const home = new HomeStore({ changed: vi.fn(), current: () => [], enabled: () => false, file: join(dir, 'home.json'), gw: stub({ request }), now: () => NOW, visible: () => true })
+
+    await home.refresh()
+    home.see(['a'])
+    home.touch(['a'])
+    expect(home.addNote('call the bank')).toBe(false)
+
+    expect(request).not.toHaveBeenCalled()
+    expect(existsSync(join(dir, 'home.json'))).toBe(false)
+    home.dispose()
+    rmSync(dir, { force: true, recursive: true })
+  })
+
+  it('is turned on and off with /experiments home on|off, and the picker without an argument', () => {
+    const notice = vi.fn()
+    const setExperiment = vi.fn()
+    const open = vi.fn()
+    const host = stub<CommandHost>({ experiments: { home: false }, open, setExperiment, transcript: { notice } })
+    const command = must(localCommand('experiments'))
+
+    void command.run(host, 'home on')
+    expect(setExperiment).toHaveBeenLastCalledWith('home', true)
+    void command.run(host, 'home off')
+    expect(setExperiment).toHaveBeenLastCalledWith('home', false)
+    void command.run(host, 'home maybe')
+    expect(notice).toHaveBeenLastCalledWith('Usage: /experiments [home on|off]', 'warning')
+    void command.run(host, '')
+    expect(open).toHaveBeenCalledTimes(1)
   })
 })

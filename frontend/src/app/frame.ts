@@ -34,7 +34,9 @@ export interface FrameCx extends DockSources {
   /** The welcome card's logo, version and tip; the backend's version stands in for a missing one. */
   readonly welcome: WelcomeContext
   /** The home briefing at `now`, drawn in the welcome card while the session has no prompt yet. */
-  homeAt?(now: number): HomeCx
+  homeAt?(now: number): HomeCx | undefined
+  /** What is turned on in /experiments. */
+  readonly experiments?: { readonly home: boolean }
   /** The Copy buttons: the entry whose button reads Copied, and what a click does. */
   readonly copies: Pick<TranscriptContext, 'copied' | 'copy'>
   /** A message's right-click Save as note. */
@@ -201,7 +203,8 @@ function transcriptContext(cx: FrameCx, now: number): TranscriptContext {
   return {
     copied: cx.copies.copied,
     copy: cx.copies.copy,
-    note: cx.note,
+    // Notes live on the home: no Save as note while its experiment is off.
+    ...(cx.experiments?.home ? { note: cx.note } : {}),
     now,
     welcome: {
       ...cx.welcome,

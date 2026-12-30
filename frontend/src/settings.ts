@@ -17,6 +17,8 @@ export interface Settings {
   thoughts?: boolean | undefined
   /** Live charts of background processes, their rules written by Hermes' auxiliary model once per process (default on). */
   jobCharts?: boolean | undefined
+  /** Experimental: the home screen on a new chat (home/), with catch me up and sticky notes (default off; /experiments). */
+  home?: boolean | undefined
 }
 
 export function settingsFile(env: NodeJS.ProcessEnv = process.env): string {

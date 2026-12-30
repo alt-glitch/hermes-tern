@@ -187,7 +187,6 @@
         "p": {
          "align": "center",
          "gap": "md",
-         "hidden": true,
          "role": "omp.welcome.lockup",
          "key": "lockup"
         },
@@ -225,273 +224,6 @@
              ],
              "wrap": "none",
              "key": "version"
-            }
-           }
-          ]
-         }
-        ]
-       },
-       {
-        "k": "col",
-        "p": {
-         "gap": "lg",
-         "role": "hermes.home.above",
-         "key": "home-above"
-        },
-        "c": [
-         {
-          "k": "row",
-          "p": {
-           "align": "center",
-           "gap": "md",
-           "role": "hermes.home.top",
-           "key": "top"
-          },
-          "c": [
-           {
-            "k": "text",
-            "p": {
-             "grow": 1,
-             "min": {
-              "w": 0
-             },
-             "role": "hermes.home.date",
-             "spans": [
-              {
-               "s": "accent",
-               "t": "☤ hermes"
-              },
-              {
-               "s": "dim mono",
-               "t": " v1.0.0"
-              },
-              {
-               "s": "dim",
-               "t": "  ·  Friday 2 January"
-              }
-             ],
-             "truncate": "end",
-             "key": "date"
-            }
-           },
-           {
-            "k": "tabs",
-            "p": {
-             "active": "daily",
-             "items": [
-              {
-               "id": "daily",
-               "label": "Daily note"
-              },
-              {
-               "id": "focus",
-               "label": "One thing"
-              },
-              {
-               "id": "ask",
-               "label": "Ask first"
-              }
-             ],
-             "role": "hermes.home.mode",
-             "variant": "segmented",
-             "key": "mode"
-            }
-           }
-          ]
-         },
-         {
-          "k": "col",
-          "p": {
-           "gap": "none",
-           "role": "hermes.home.hello",
-           "key": "hello"
-          },
-          "c": [
-           {
-            "k": "text",
-            "p": {
-             "spans": [
-              {
-               "s": "strong",
-               "t": "Hey there,"
-              }
-             ],
-             "wrap": "none",
-             "key": "l1"
-            }
-           },
-           {
-            "k": "text",
-            "p": {
-             "spans": [
-              {
-               "s": "strong",
-               "t": "welcome back."
-              }
-             ],
-             "wrap": "none",
-             "key": "l2"
-            }
-           }
-          ]
-         }
-        ]
-       },
-       {
-        "k": "col",
-        "p": {
-         "gap": "lg",
-         "role": "hermes.home.below",
-         "key": "home-below"
-        },
-        "c": [
-         {
-          "k": "row",
-          "p": {
-           "align": "center",
-           "gap": "sm",
-           "role": "hermes.home.empty",
-           "key": "caught-up"
-          },
-          "c": [
-           {
-            "k": "icon",
-            "p": {
-             "name": "check",
-             "key": "ic"
-            }
-           },
-           {
-            "k": "text",
-            "p": {
-             "spans": [
-              {
-               "s": "muted",
-               "t": "You’re all caught up."
-              }
-             ],
-             "wrap": "word",
-             "key": "t"
-            }
-           }
-          ]
-         },
-         {
-          "k": "row",
-          "p": {
-           "align": "center",
-           "gap": "md",
-           "role": "hermes.home.today",
-           "key": "today"
-          },
-          "c": [
-           {
-            "k": "col",
-            "p": {
-             "gap": "none",
-             "grow": 1,
-             "min": {
-              "w": 0
-             },
-             "key": "what"
-            },
-            "c": [
-             {
-              "k": "text",
-              "p": {
-               "role": "hermes.home.heading",
-               "spans": [
-                {
-                 "s": "strong",
-                 "t": "Today"
-                }
-               ],
-               "wrap": "none",
-               "key": "head"
-              }
-             },
-             {
-              "k": "text",
-              "p": {
-               "spans": [
-                {
-                 "s": "muted",
-                 "t": "Start a new conversation below."
-                }
-               ],
-               "truncate": "end",
-               "key": "title"
-              }
-             }
-            ]
-           }
-          ]
-         },
-         {
-          "k": "col",
-          "p": {
-           "gap": "xs",
-           "role": "hermes.home.notes",
-           "key": "notes"
-          },
-          "c": [
-           {
-            "k": "row",
-            "p": {
-             "align": "center",
-             "gap": "sm",
-             "key": "head"
-            },
-            "c": [
-             {
-              "k": "icon",
-              "p": {
-               "name": "note",
-               "key": "ic"
-              }
-             },
-             {
-              "k": "text",
-              "p": {
-               "grow": 1,
-               "spans": [
-                {
-                 "s": "strong",
-                 "t": "Notes"
-                }
-               ],
-               "wrap": "none",
-               "key": "label"
-              }
-             },
-             {
-              "k": "button",
-              "p": {
-               "disabled": "Type a note in the composer first",
-               "icon": "plus",
-               "size": "sm",
-               "text": "Save draft as note",
-               "variant": "quiet",
-               "key": "add",
-               "actions": {
-                "click": "click"
-               }
-              }
-             }
-            ]
-           },
-           {
-            "k": "text",
-            "p": {
-             "role": "hermes.home.hint",
-             "spans": [
-              {
-               "s": "dim",
-               "t": "Nothing pinned yet. Right-click a message and choose Save as note, or save the draft you are typing."
-              }
-             ],
-             "wrap": "word",
-             "key": "hint"
             }
            }
           ]
@@ -690,7 +422,6 @@
         "p": {
          "align": "center",
          "gap": "md",
-         "hidden": true,
          "role": "omp.welcome.lockup",
          "key": "lockup"
         },
@@ -728,273 +459,6 @@
              ],
              "wrap": "none",
              "key": "version"
-            }
-           }
-          ]
-         }
-        ]
-       },
-       {
-        "k": "col",
-        "p": {
-         "gap": "lg",
-         "role": "hermes.home.above",
-         "key": "home-above"
-        },
-        "c": [
-         {
-          "k": "row",
-          "p": {
-           "align": "center",
-           "gap": "md",
-           "role": "hermes.home.top",
-           "key": "top"
-          },
-          "c": [
-           {
-            "k": "text",
-            "p": {
-             "grow": 1,
-             "min": {
-              "w": 0
-             },
-             "role": "hermes.home.date",
-             "spans": [
-              {
-               "s": "accent",
-               "t": "☤ hermes"
-              },
-              {
-               "s": "dim mono",
-               "t": " v1.0.0"
-              },
-              {
-               "s": "dim",
-               "t": "  ·  Friday 2 January"
-              }
-             ],
-             "truncate": "end",
-             "key": "date"
-            }
-           },
-           {
-            "k": "tabs",
-            "p": {
-             "active": "daily",
-             "items": [
-              {
-               "id": "daily",
-               "label": "Daily note"
-              },
-              {
-               "id": "focus",
-               "label": "One thing"
-              },
-              {
-               "id": "ask",
-               "label": "Ask first"
-              }
-             ],
-             "role": "hermes.home.mode",
-             "variant": "segmented",
-             "key": "mode"
-            }
-           }
-          ]
-         },
-         {
-          "k": "col",
-          "p": {
-           "gap": "none",
-           "role": "hermes.home.hello",
-           "key": "hello"
-          },
-          "c": [
-           {
-            "k": "text",
-            "p": {
-             "spans": [
-              {
-               "s": "strong",
-               "t": "Hey there,"
-              }
-             ],
-             "wrap": "none",
-             "key": "l1"
-            }
-           },
-           {
-            "k": "text",
-            "p": {
-             "spans": [
-              {
-               "s": "strong",
-               "t": "welcome back."
-              }
-             ],
-             "wrap": "none",
-             "key": "l2"
-            }
-           }
-          ]
-         }
-        ]
-       },
-       {
-        "k": "col",
-        "p": {
-         "gap": "lg",
-         "role": "hermes.home.below",
-         "key": "home-below"
-        },
-        "c": [
-         {
-          "k": "row",
-          "p": {
-           "align": "center",
-           "gap": "sm",
-           "role": "hermes.home.empty",
-           "key": "caught-up"
-          },
-          "c": [
-           {
-            "k": "icon",
-            "p": {
-             "name": "check",
-             "key": "ic"
-            }
-           },
-           {
-            "k": "text",
-            "p": {
-             "spans": [
-              {
-               "s": "muted",
-               "t": "You’re all caught up."
-              }
-             ],
-             "wrap": "word",
-             "key": "t"
-            }
-           }
-          ]
-         },
-         {
-          "k": "row",
-          "p": {
-           "align": "center",
-           "gap": "md",
-           "role": "hermes.home.today",
-           "key": "today"
-          },
-          "c": [
-           {
-            "k": "col",
-            "p": {
-             "gap": "none",
-             "grow": 1,
-             "min": {
-              "w": 0
-             },
-             "key": "what"
-            },
-            "c": [
-             {
-              "k": "text",
-              "p": {
-               "role": "hermes.home.heading",
-               "spans": [
-                {
-                 "s": "strong",
-                 "t": "Today"
-                }
-               ],
-               "wrap": "none",
-               "key": "head"
-              }
-             },
-             {
-              "k": "text",
-              "p": {
-               "spans": [
-                {
-                 "s": "muted",
-                 "t": "Start a new conversation below."
-                }
-               ],
-               "truncate": "end",
-               "key": "title"
-              }
-             }
-            ]
-           }
-          ]
-         },
-         {
-          "k": "col",
-          "p": {
-           "gap": "xs",
-           "role": "hermes.home.notes",
-           "key": "notes"
-          },
-          "c": [
-           {
-            "k": "row",
-            "p": {
-             "align": "center",
-             "gap": "sm",
-             "key": "head"
-            },
-            "c": [
-             {
-              "k": "icon",
-              "p": {
-               "name": "note",
-               "key": "ic"
-              }
-             },
-             {
-              "k": "text",
-              "p": {
-               "grow": 1,
-               "spans": [
-                {
-                 "s": "strong",
-                 "t": "Notes"
-                }
-               ],
-               "wrap": "none",
-               "key": "label"
-              }
-             },
-             {
-              "k": "button",
-              "p": {
-               "disabled": false,
-               "icon": "plus",
-               "size": "sm",
-               "text": "Save draft as note",
-               "variant": "quiet",
-               "key": "add",
-               "actions": {
-                "click": "click"
-               }
-              }
-             }
-            ]
-           },
-           {
-            "k": "text",
-            "p": {
-             "role": "hermes.home.hint",
-             "spans": [
-              {
-               "s": "dim",
-               "t": "Nothing pinned yet. Right-click a message and choose Save as note, or save the draft you are typing."
-              }
-             ],
-             "wrap": "word",
-             "key": "hint"
             }
            }
           ]
@@ -1309,7 +773,6 @@
         "p": {
          "align": "center",
          "gap": "md",
-         "hidden": false,
          "role": "omp.welcome.lockup",
          "key": "lockup"
         },
@@ -1360,12 +823,7 @@
       "p": {
        "role": "omp.user",
        "tone": "user",
-       "key": "u1",
-       "actions": {
-        "menu": [
-         "save-as-note"
-        ]
-       }
+       "key": "u1"
       },
       "c": [
        {
@@ -1759,7 +1217,6 @@
         "p": {
          "align": "center",
          "gap": "md",
-         "hidden": false,
          "role": "omp.welcome.lockup",
          "key": "lockup"
         },
@@ -1810,12 +1267,7 @@
       "p": {
        "role": "omp.user",
        "tone": "user",
-       "key": "u1",
-       "actions": {
-        "menu": [
-         "save-as-note"
-        ]
-       }
+       "key": "u1"
       },
       "c": [
        {
@@ -2258,7 +1710,6 @@
         "p": {
          "align": "center",
          "gap": "md",
-         "hidden": false,
          "role": "omp.welcome.lockup",
          "key": "lockup"
         },
@@ -2309,12 +1760,7 @@
       "p": {
        "role": "omp.user",
        "tone": "user",
-       "key": "u1",
-       "actions": {
-        "menu": [
-         "save-as-note"
-        ]
-       }
+       "key": "u1"
       },
       "c": [
        {
@@ -2890,7 +2336,6 @@
         "p": {
          "align": "center",
          "gap": "md",
-         "hidden": false,
          "role": "omp.welcome.lockup",
          "key": "lockup"
         },
@@ -2941,12 +2386,7 @@
       "p": {
        "role": "omp.user",
        "tone": "user",
-       "key": "u1",
-       "actions": {
-        "menu": [
-         "save-as-note"
-        ]
-       }
+       "key": "u1"
       },
       "c": [
        {
@@ -3471,7 +2911,6 @@
         "p": {
          "align": "center",
          "gap": "md",
-         "hidden": false,
          "role": "omp.welcome.lockup",
          "key": "lockup"
         },
@@ -3522,12 +2961,7 @@
       "p": {
        "role": "omp.user",
        "tone": "user",
-       "key": "u1",
-       "actions": {
-        "menu": [
-         "save-as-note"
-        ]
-       }
+       "key": "u1"
       },
       "c": [
        {
@@ -3579,12 +3013,7 @@
       "k": "col",
       "p": {
        "role": "omp.assistant",
-       "key": "t2",
-       "actions": {
-        "menu": [
-         "save-as-note"
-        ]
-       }
+       "key": "t2"
       },
       "c": [
        {
@@ -3931,22 +3360,6 @@
    "method": "session.control.read",
    "params": {
     "session_id": "s1"
-   }
-  },
-  {
-   "method": "session.list",
-   "params": {
-    "limit": 200,
-    "picker": true,
-    "scope": "live"
-   }
-  },
-  {
-   "method": "session.list",
-   "params": {
-    "limit": 200,
-    "picker": true,
-    "scope": "stored"
    }
   },
   {

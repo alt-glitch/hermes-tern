@@ -83,6 +83,8 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
   const changed = () => chat.changed()
   const saved = settings.load()
   const jobCharts = saved.jobCharts !== false
+  /** What is turned on in /experiments; each is off until the user turns it on. */
+  const experiments = { home: saved.home === true }
   /** The open session: its ids, info, usage and busy-input mode; every write renders. */
   const session = new SessionState(changed)
   /** Tells the plugin which session this pane shows (hermes/viewer.ts). */
@@ -92,6 +94,7 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
   const home = new HomeStore({
     changed,
     current: () => [session.ref.live ?? '', session.ref.stored ?? ''],
+    enabled: () => experiments.home,
     gw,
     visible: () => isFresh(transcript.entries)
   })
@@ -297,12 +300,24 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
   })
   const welcome: WelcomeContext = { version: version && version !== 'unknown' ? `v${version}` : '' }
   const homeWiring = { changed, composer, home, notice: (text: string, tone?: NoticeEntry['tone']) => chat.notice(text, tone), resume: (id: StoredSessionId) => chat.resume(id), submit: (text: string) => act().submit(text) }
-  /** The home as each frame draws it (app/frame.ts), with its controls bound once. */
-  const homeAt = homeView(homeWiring, homeActions(homeWiring))
+  /** The home as each frame draws it (app/frame.ts), with its controls bound once; none while its experiment is off. */
+  const drawHome = homeView(homeWiring, homeActions(homeWiring))
+  const homeAt = (now: number) => (experiments.home ? drawHome(now) : undefined)
+  /** Turns experiment `name` on or off now and keeps it for the next launch (/experiments). */
+  const setExperiment = (name: keyof typeof experiments, on: boolean) => {
+    experiments[name] = on
+    settings.save({ [name]: on })
+
+    if (on && isFresh(transcript.entries)) {
+      void home.refresh()
+    }
+
+    changed()
+  }
   /** The run status Tern shows on the pane and notifies about (OSC 7501), read after every frame. */
   const programStatus = new ProgramStatus()
 
-  return { ...shared, attachments, completion, cron, home, homeAt, life, programStatus, router, stack, theme, tray, viewer, warned, welcome }
+  return { ...shared, attachments, completion, cron, experiments, home, homeAt, life, setExperiment, programStatus, router, stack, theme, tray, viewer, warned, welcome }
 }
 
 /** Stops what the stores run on their own: every timer, the polls and the sidebar's reads. */

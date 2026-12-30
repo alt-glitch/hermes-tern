@@ -327,6 +327,14 @@ export class App implements ChatPorts {
     }
   }
 
+  get experiments(): { readonly home: boolean } {
+    return this.stores.experiments
+  }
+
+  setExperiment(name: 'home', on: boolean) {
+    this.stores.setExperiment(name, on)
+  }
+
   setTheme(mode: ThemeMode) {
     this.stores.theme.set(mode)
     this.changed()

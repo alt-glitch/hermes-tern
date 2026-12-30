@@ -40,7 +40,7 @@ export function welcomeNode(key: string, cx: WelcomeContext): JSX.Element {
   const node = (
     <card key={key} role="omp.welcome">
       {/* The home leaves Tern little room above the composer: its own top line names the version instead. */}
-      <row align="center" gap="md" hidden={cx.home !== undefined} key="lockup" role="omp.welcome.lockup">
+      <row align="center" gap="md" key="lockup" {...(cx.home ? { hidden: true } : {})} role="omp.welcome.lockup">
         {cx.logo ? <image alt="Hermes" blob={cx.logo} h={52} key="logo" role="omp.welcome.logo" w={52} /> : null}
         <col key="mark" role="omp.welcome.mark">
           <text key="wordmark" role="omp.welcome.wordmark" spans={[{ s: 'strong', t: 'hermes' }]} wrap="none" />

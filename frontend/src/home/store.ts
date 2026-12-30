@@ -26,6 +26,8 @@ export interface HomePorts {
   current(): readonly string[]
   /** The home shows now (the session has no turn yet). */
   visible(): boolean
+  /** The experiment is on (settings.json's `home`): off, the home reads, keeps and draws nothing. */
+  enabled(): boolean
   /** The file; the profile's home.json by default. */
   readonly file?: string
   /** The clock; Date.now by default. */
@@ -83,7 +85,7 @@ export class HomeStore {
 
   /** Reads the sessions again; one read at a time, and a failure tries again a few times. */
   async refresh(): Promise<void> {
-    if (this.#reading || this.#timers.disposed) {
+    if (this.#reading || this.#timers.disposed || !this.#ports.enabled()) {
       return
     }
 
@@ -112,7 +114,7 @@ export class HomeStore {
   see(ids: readonly string[]) {
     const known = ids.filter(Boolean)
 
-    if (!known.length) {
+    if (!known.length || !this.#ports.enabled()) {
       return
     }
 
@@ -127,7 +129,7 @@ export class HomeStore {
   touch(ids: readonly string[]) {
     const known = ids.filter(Boolean)
 
-    if (!known.length) {
+    if (!known.length || !this.#ports.enabled()) {
       return
     }
 
@@ -153,7 +155,7 @@ export class HomeStore {
   addNote(text: string): boolean {
     const clean = text.trim().slice(0, NOTE_MAX)
 
-    if (!clean) {
+    if (!clean || !this.#ports.enabled()) {
       return false
     }
 
@@ -178,7 +180,7 @@ export class HomeStore {
   }
 
   #tick() {
-    if (this.#ports.visible()) {
+    if (this.#ports.visible() && this.#ports.enabled()) {
       void this.refresh()
     }
   }
