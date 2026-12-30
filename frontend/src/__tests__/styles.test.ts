@@ -11,8 +11,8 @@ describe('STYLES', () => {
   it('stays byte for byte what it was', () => {
     expect({ bytes: Buffer.byteLength(STYLES), sha256: createHash('sha256').update(STYLES).digest('hex') }).toMatchInlineSnapshot(`
       {
-        "bytes": 37792,
-        "sha256": "568853859bcf0a18ffc3d07b244465a32ec7366cd89256cfbc275a9c4200538f",
+        "bytes": 38748,
+        "sha256": "7902ed0e3d571ffbfa7e94d7af7394a81cb381ead73c8c2cc33054972ce12be4",
       }
     `)
   })

@@ -22,12 +22,12 @@ import { onKey } from '../draft/keys.js'
 import { followGateway } from '../gateway/follow.js'
 import type { LinkedPrs } from '../prs/linked.js'
 import type { PrRef } from '../prs/links.js'
-import { forgetPrList } from '../prs/listFile.js'
 import type { NoticeEntry } from '../model.js'
 import { loadCaps } from '../modelCaps.js'
 import { openHelp } from '../overlays/help.js'
 import { modelUpdated } from '../overlays/models.js'
 import type { Overlay } from '../overlays/overlay.js'
+import { openPrs } from '../overlays/pulls.js'
 import type { Cron } from '../processes/cron.js'
 import type { Processes } from '../processes/store.js'
 import type { Automation } from '../session/automation.js'
@@ -281,8 +281,8 @@ export class App implements ChatPorts {
     this.#surface.scroll(id, to)
   }
 
-  openPrs(pick?: PrRef) {
-    this.#act.openPrs(pick)
+  openPrs(pick?: PrRef): Promise<void> {
+    return openPrs(this, pick)
   }
 
   openAgent(id: string): Promise<void> {
@@ -296,7 +296,6 @@ export class App implements ChatPorts {
   /** The user quits (Ctrl+C twice, Ctrl+D, /quit): a later `hermes tern` in this pane starts a new session. */
   quit(code = 0) {
     forgetPane(this.#launch)
-    forgetPrList(this.#launch.pane)
     this.#end(code)
   }
 

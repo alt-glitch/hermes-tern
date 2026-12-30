@@ -36,11 +36,11 @@ import type { Completion } from '../overlays/completion.js'
 import { openEffortPicker } from '../overlays/effort.js'
 import { openModelPicker } from '../overlays/models.js'
 import { promptOverlay } from '../overlays/prompts.js'
+import { openGuide, openPrs } from '../overlays/pulls.js'
 import { parsePrompt } from '../prompts/parse.js'
 import type { PromptSheets } from '../prompts/sheets.js'
 import type { PrRef } from '../prs/links.js'
-import { type PrTab, prList, writePrList } from '../prs/listFile.js'
-import { isRemoteSession, openPrs, openUrl } from '../prs/open.js'
+import { openUrl } from '../prs/open.js'
 import { cycleEffort, DEFAULT_EFFORT } from '../session/effort.js'
 import type { SessionLifecycle } from '../session/lifecycle.js'
 import type { SessionState } from '../session/state.js'
@@ -133,7 +133,7 @@ export class AppActions {
       onInterrupt: () => this.interrupt(),
       onLoop: () => openAutomation(chat, 'loop'),
       onModel: () => openModelPicker(chat),
-      onPrs: () => this.openPrs(),
+      onPrs: () => void openPrs(chat),
       onQueueDiscard: i => queue.discard(i),
       onQueueEdit: i => queue.dequeue(i),
       onQueuePage: start => cx.hud.showQueue(start),
@@ -175,7 +175,7 @@ export class AppActions {
       now: Date.now,
       openAgents: () => openAgents(chat),
       openBackground: () => openBackground(chat),
-      openPrs: () => this.openPrs(),
+      openPrs: () => void openPrs(chat),
       presses: cx.presses,
       queue,
       quit: () => chat.quit(),
@@ -192,7 +192,7 @@ export class AppActions {
       modal: () => isModal(chat.overlays),
       openAgent: id => void this.openAgent(id),
       openProcess: id => openBackground(chat, id),
-      openUrl
+      openUrl: url => void openUrl(url)
     }
     this.slash = {
       attachments,
@@ -541,7 +541,7 @@ export class AppActions {
         break
 
       case 'prs':
-        this.openPrs()
+        void openPrs(chat)
 
         break
 
@@ -566,18 +566,15 @@ export class AppActions {
     this.#cx.sidebar.toggle()
   }
 
-  /** Shows the session's PRs beside the chat in Tern's `prs` plugin, `pick` first (on `tab`); on GitHub without it. */
-  openPrs(pick?: PrRef, tab?: PrTab) {
-    const { chat, launch, state } = this.#cx
-    const linked = { guides: chat.prs.guides(), refs: [...chat.prs.entries()] }
-    const openVia = isRemoteSession() ? 'effect' : undefined
-    const write = (p?: PrRef) =>
-      writePrList(launch.pane, prList(state.ref.stored ?? '', state.info?.cwd || launch.cwd, linked, p && { ref: p, ...(tab && { tab }) }, undefined, openVia))
+  /** The turn wrote the guide of `ref`: it opens, unless its sheet would take the keys from a draft or another sheet. */
+  guideWritten(ref: PrRef) {
+    const { chat, composer } = this.#cx
 
-    void openPrs(
-      { entries: () => chat.prs.entries(), notice: (text, tone) => chat.notice(text, tone), purpose: tab === 'guide' ? 'guide' : 'page', writeList: write },
-      pick
-    )
+    if (composer.text || isModal(chat.overlays)) {
+      chat.notice(`The review guide for #${ref.number} is ready. /guide ${ref.number} opens it.`)
+    } else {
+      openGuide(chat, ref)
+    }
   }
 
   /** Shows subagent `id` beside the chat in a Tern split; its timeline sheet where no split can open. */

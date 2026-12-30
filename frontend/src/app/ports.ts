@@ -79,8 +79,8 @@ export interface ChatPorts extends OverlayHost {
   openAgent(id: string): Promise<void>
   /** Opens the help sheet. */
   openHelp(): Promise<void>
-  /** Shows the session's PRs beside the chat in Tern's `prs` plugin, `pick` first; on GitHub without it. */
-  openPrs(pick?: PrRef): void
+  /** Opens `pick`, or the only linked PR, in Tern's viewer; without a pick and an only one, the list. */
+  openPrs(pick?: PrRef): Promise<void>
   /** Shows or hides the session sidebar. */
   toggleSidebar(): void
   /** Starts a new session, named `title` when given. */

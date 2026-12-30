@@ -36,9 +36,9 @@ import { Viewer } from '../hermes/viewer.js'
 import { gatewayAuthor } from '../processes/widgets/author.js'
 import { chartMemory } from '../processes/widgets/memory.js'
 import { PromptSheets } from '../prompts/sheets.js'
+import { runGh } from '../prs/github.js'
 import { LinkedPrs } from '../prs/linked.js'
 import { linkedPullRequests, LINKS_CHANGED } from '../prs/links.js'
-import { prList, writePrList } from '../prs/listFile.js'
 import { openUrl } from '../prs/open.js'
 import { adoptSteps } from '../session/adopt.js'
 import { Automation } from '../session/automation.js'
@@ -137,13 +137,12 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
   const title = new SessionTitle(chat)
   /** The pills above the composer: the one holding the keys, and the todo panel's fold. */
   const hud = new Hud({ changed, open: pill => act().openPill(pill) })
-  /** The conversation's linked PRs, kept in the pane's list file for Tern's `prs` plugin (prs/listFile.ts). */
+  /** The conversation's linked PRs and their review guides. */
   const prs = new LinkedPrs({
-    changed: linked => {
-      writePrList(launch.pane, prList(session.ref.stored ?? '', session.info?.cwd || launch.cwd, linked))
-      changed()
-    },
-    guideWritten: ref => act().openPrs(ref, 'guide'),
+    changed,
+    cwd: () => session.info?.cwd || undefined,
+    gh: runGh,
+    guideWritten: ref => act().guideWritten(ref),
     links: sid => linkedPullRequests(gw, sid),
     sid: () => session.ref.live
   })
@@ -177,7 +176,7 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
     closeOverlay: overlay => stack.close(overlay),
     gw,
     openOverlay: overlay => stack.open(overlay),
-    openUrl,
+    openUrl: url => void openUrl(url),
     sid: () => session.ref.live,
     transcript
   })

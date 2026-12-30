@@ -511,6 +511,41 @@ export const STYLES = css`
     display: none;
   }
 
+  /* A pull request GitHub described: its title, and a quieter line under it. */
+  .sf-item[data-role='hermes.pulls.pr'] {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-block: 5px !important;
+  }
+
+  .sf-item[data-role='hermes.pulls.pr'] > .sf-item-label {
+    flex: 1 1 0;
+  }
+
+  .sf-item[data-role='hermes.pulls.pr'] > .sf-item-detail {
+    flex: 1 0 100%;
+    padding-left: 26px;
+    font-size: 12px;
+    line-height: 17px;
+  }
+
+  /* The review guide's links: chips, the one holding the keys ringed like a pill. */
+  .sf-row[data-role='hermes.guide.link'] {
+    padding: 1px 8px !important;
+    border-radius: 6px;
+    background: var(--l1) !important;
+    font: 500 12px/20px var(--mono) !important;
+    overflow-wrap: anywhere;
+  }
+
+  .sf-row[data-role='hermes.guide.link'][data-mark='pick'] {
+    box-shadow: inset 0 0 0 1px var(--accent) !important;
+  }
+
+  .sf-row[data-role='hermes.guide.link'][data-mark='pick']::after {
+    display: none;
+  }
+
   /* What the keys do while a pill holds them, beside the pills. */
   .sf-row[data-role='omp.hud.hint'] {
     flex: none;

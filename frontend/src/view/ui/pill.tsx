@@ -3,12 +3,16 @@
 
 import type { Children, JSX, NodeJson } from '@stencil-hq/tern'
 
+import { linkProps } from '../../prs/open.js'
+
 /** One pill. */
 export interface PillProps {
   key: string
   /** The pill holds the keyboard: Tern marks it as picked. */
   focused: boolean
   onClick(): void
+  /** A link Tern opens on a click, in place of `onClick` (prs/open.ts). */
+  href?: string | undefined
   title: string
   /** A card Tern shows while the pointer rests on the pill. */
   hovercard?: NodeJson | undefined
@@ -25,14 +29,15 @@ export interface PillProps {
 /** A pill and its content. */
 export function pill(p: PillProps): JSX.Element {
   const seg = p.seg ?? 'omp.hud.seg'
+  const { key, ...link } = p.href ? linkProps(p.key, p.href) : { key: p.key, onClick: p.onClick }
 
   return (
     <row
       align="center"
-      key={p.key}
+      key={key}
       {...(seg === false ? { gap: 'xs' } : {})}
       {...(p.focused ? { mark: 'pick' } : {})}
-      onClick={p.onClick}
+      {...link}
       role={p.role ?? 'omp.hud.pill'}
       title={p.title}
       {...(p.hovercard ? { hovercard: p.hovercard } : {})}

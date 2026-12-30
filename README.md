@@ -8,7 +8,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <img alt="Hermes Agent newer than 0.23.0" src="https://img.shields.io/badge/hermes--agent-%3E0.23.0-6f42c1">
-  <img alt="Tern 0.9.41" src="https://img.shields.io/badge/tern-0.9.41-2b7a78">
+  <img alt="Tern 1.0.7" src="https://img.shields.io/badge/tern-1.0.7-2b7a78">
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@ hermes plugins install hermes-tern            # from the plugin catalog, once li
 hermes plugins install alt-glitch/hermes-tern # or from GitHub
 ```
 
-You need a Hermes Agent newer than the 0.23.0 release (run `hermes update`) and [Tern](https://stencil.so/tern). The plugin is built and tested on Tern 0.9.41. When the pane connects, it checks what the gateway supports. On a Hermes that is too old it opens no session and says to run `hermes update`.
+You need a Hermes Agent newer than the 0.23.0 release (run `hermes update`) and [Tern](https://stencil.so/tern). The plugin is built and tested on Tern 1.0.7; pull requests open inside Tern from 1.0.1 on. When the pane connects, it checks what the gateway supports. On a Hermes that is too old it opens no session and says to run `hermes update`.
 
 Then, in a Tern pane:
 
@@ -109,7 +109,8 @@ With more than two prompts queued, the next prompt stays visible. Click **more q
 | `/ps` | Background processes and cron jobs |
 | `/agents` | Subagents |
 | `/changes` | The working tree's diff |
-| `/prs [N]` | Pull requests, or PR #N |
+| `/prs [N]` | The list of pull requests, or PR #N |
+| `/guide [N]` | The review guide of the newest PR that has one, or of PR #N |
 | `/theme` | Paint the chat in Tern's colors, Nous colors or the Hermes skin |
 | `/experiments` | Turn experimental features on or off (`/experiments home on`) |
 
@@ -167,25 +168,21 @@ Goals that the command states draw as dashed lines. The plugin keeps each proces
 
 ## Pull requests
 
-The agent links every PR that it opens or works on, as T3 Code does. The pill above the composer counts them. Click it (or press <kbd>Alt</kbd>+<kbd>P</kbd>, or run `/prs`) to open them beside the chat in Tern's PR plugin, [`prs`](https://github.com/alt-glitch/tern-plugins/tree/main/prs). `/prs 22` opens #22's page directly, and so does a PR's Open button in the session sidebar.
+The agent links every PR that it opens or works on, as T3 Code does. The pill above the composer shows them. With one PR, click the pill (or press <kbd>Alt</kbd>+<kbd>P</kbd>) to open it beside the chat in Tern's own [GitHub viewer](https://docs.stencil.so/tern/guide/git.html#github): the conversation, checks, diffs, reviews and the merge. With several, the pill opens the list, newest first, and each row opens there. `/prs` always opens the list, `/prs 22` opens #22 directly, and the session sidebar's PRs open the same way.
 
-<p align="center"><img alt="The prs block beside the chat, on its This session tab with the two PRs this conversation linked" src="docs/images/prs-block.png" width="760"></p>
+The list shows each PR's title and state, the PR of the chat's current branch even when nobody linked it, and the layers of a stack together, bottom first. It asks GitHub each time it opens, with `gh` on the computer the chat runs on; without `gh`, a login or a network it shows numbers and repositories.
 
-The plugin is a separate install, because it is a Tern block rather than part of the chat:
+<p align="center"><img alt="A chat beside a pull request open in Tern's GitHub viewer, with the pull request's number on the pill above the composer" src="docs/images/pr-viewer.png" width="760"></p>
 
-```sh
-tern plugin install github.com/alt-glitch/tern-plugins/prs
-```
+Tern's viewer reads GitHub with the GitHub CLI (`gh`) on the computer whose Tern window shows the chat, also when the chat runs on a remote host. Run `gh auth login` there once. A Tern without the viewer, one with **Settings › General › Links › Open GitHub pages in Tern** turned off, and a phone open the PR as a web page instead.
 
-It reads GitHub with the GitHub CLI (`gh`) on the machine that runs your panes, so `gh auth login` there is all the setup. Its **This session** tab lists the PRs this conversation linked and the PR of the session's branch; a PR's page has the conversation, checks, diffs, reviews and the merge. Without the plugin, the pill opens the newest PR on GitHub and says how to install it.
+A program can only ask Tern to open a link when you click it, so a key asks the Tern window to click it, through `tern ctl`. That reaches only a window on the computer the chat runs on. In a chat on a remote host, click the PR; a key opens the browser of the remote host, or says to click when it has none.
 
-Ask the agent to guide you through a PR ("walk me through #22") and it reads the PR, then writes a review guide with the `write_review_guide` tool: a summary, then stops in reading order, each with notes, the files it is about and questions to consider. The PR's page opens beside the chat on its **Guide** tab. Asking again replaces the guide, and the tab says when the branch has moved past the commit the guide was written for.
+Ask the agent to guide you through a PR ("walk me through #22") and it reads the PR, then writes a review guide with the `write_review_guide` tool: a summary, then stops in reading order, each with notes, the files it is about and questions to consider. The guide opens over the chat, and each file opens the PR's Files tab. `/guide` opens it again (`/guide 22` for #22), and so does its row in the list and the sidebar. Asking again replaces the guide.
 
-<p align="center"><img alt="The chat after asking for a guide, beside the prs block on the Guide tab of NousResearch/hermes-agent#153155: a summary and three numbered stops with notes, files and questions" src="docs/images/prs-guide.png" width="760"></p>
+<p align="center"><img alt="A review guide over the chat, with numbered stops and file links, beside the pull request's Files tab" src="docs/images/review-guide.png" width="760"></p>
 
-The pane keeps its linked PRs and their guides in `$HERMES_HOME/plugin-data/hermes-tern/panes/<pane>.prs.json`, which the plugin reads (the format is in the plugin's README), and removes the file when you quit.
-
-The links and guides themselves are kept for each conversation in `$HERMES_HOME/plugin-data/hermes-tern/pull-requests.json`, so they survive compression and resume.
+The links and guides are kept for each conversation in `$HERMES_HOME/plugin-data/hermes-tern/pull-requests.json`, so they survive compression and resume.
 
 The agent may link PRs from github.com, and from a GitHub Enterprise Server only when you list its host, because a link's host comes from the agent:
 
@@ -193,7 +190,7 @@ The agent may link PRs from github.com, and from a GitHub Enterprise Server only
 hermes config set plugins.entries.hermes-tern.settings.enterprise_hosts '["github.mycompany.com"]'
 ```
 
-The `prs` plugin shows github.com PRs only.
+Tern's viewer shows github.com PRs only; a PR on another host opens as a web page.
 
 ## Security and privacy
 
@@ -201,11 +198,11 @@ This section lists what the plugin does beyond drawing the chat, so you can deci
 
 | | |
 | --- | --- |
-| **Network** | None for pull requests: the plugin never calls GitHub (Tern's `prs` plugin does, through `gh`). The job charts send the command and samples of a background process's output to your own auxiliary model (`auxiliary.tern_charts`), once per process, after Hermes redacts them. The first figure check downloads the `merman` package (version 0.8.0) from your Python package index through Hermes' `uv`; later checks use uv's cache. Nothing else. **No telemetry.** |
+| **Network** | Each time the pull requests list opens, the plugin asks GitHub for the titles, states, checks and stacks of the chat's linked pull requests, and for the pull request of the current branch. It asks with your own `gh` and its login, on the computer the chat runs on, and only the hosts of those pull requests and of the folder's git remote. A pull request you open is read by Tern's viewer, also through `gh`, or by your browser. The job charts send the command and samples of a background process's output to your own auxiliary model (`auxiliary.tern_charts`), once per process, after Hermes redacts them. The first figure check downloads the `merman` package (version 0.8.0) from your Python package index through Hermes' `uv`; later checks use uv's cache. Nothing else. **No telemetry.** |
 | **Commands** | The agent's shell commands get the chat's Tern pane variables (`TERN_PANE` and the window's) in their environment, through Hermes' per-session environment, in sessions that a Tern pane shows. The command itself is not changed: the approval sheet shows exactly what runs. `!cmd` and `{!cmd}` in the composer run through Hermes' own `shell.exec`, so its dangerous-command refusal applies. They run only when you type them: a pasted `{!cmd}` never runs. The composer's `/` commands are Hermes' own. |
-| **Processes** | `hermes tern` runs the frontend with Node, and the frontend runs `hermes gateway attach` each time it connects. A pasted image is read with `osascript` on macOS and with `hermes clipboard image` elsewhere. Opening the sidebar, a file or the pull requests beside the chat runs Tern's own `tern` CLI (`tern plugin list` checks for the `prs` plugin first). With `-w`, Hermes' own worktree functions run `git` in the repository. After a reply that has a mermaid or svg figure, the gateway runs `figure_check.py` in a `uv` subprocess, one at a time, with the figure's text on its standard input. |
+| **Processes** | `hermes tern` runs the frontend with Node, and the frontend runs `hermes gateway attach` each time it connects. A pasted image is read with `osascript` on macOS and with `hermes clipboard image` elsewhere. Opening the pull requests list runs `gh pr view` in the session's folder and `gh api graphql`; `/prs 22`, the pill and the sidebar run neither. Opening a subagent or a file beside the chat, or a pull request with a key, runs Tern's own `tern` CLI. When that cannot open the pull request, `open` or `xdg-open` does, detached from the chat. With `-w`, Hermes' own worktree functions run `git` in the repository. After a reply that has a mermaid or svg figure, the gateway runs `figure_check.py` in a `uv` subprocess, one at a time, with the figure's text on its standard input. |
 | **Reads outside its data** | Hermes' session database, read-only, from the plugin's Python half through Hermes' own `hermes_state` API: a conversation's compression lineage, its subagents' parents and the session a pane resumes. The frontend opens no Hermes file: sessions, transcripts and subagents come from the gateway. The output of the session's background processes, and the log files that their commands write to (for charts). The files you open from the chat. |
-| **Stored data** | `$HERMES_HOME/plugin-data/hermes-tern/`: linked pull requests (and each pane's list of them for the `prs` plugin), the conversation each Tern pane last showed (to resume it after a crash) and chart rules. Which pane shows which session (with its Tern variables) is kept in the gateway's memory only. `$HERMES_HOME/hermes-tern/settings.json`: the theme, chart and experiment settings. `$HERMES_HOME/hermes-tern/home.json` (only with the home screen experiment on): its notes, layout, and when each chat was last shown or acted in. While a chat runs, a temporary file holds the id of the session the pane shows; `hermes tern` reads it when the chat ends and deletes it. |
+| **Stored data** | `$HERMES_HOME/plugin-data/hermes-tern/`: linked pull requests and their review guides, the conversation each Tern pane last showed (to resume it after a crash) and chart rules. Which pane shows which session (with its Tern variables) is kept in the gateway's memory only. `$HERMES_HOME/hermes-tern/settings.json`: the theme, chart and experiment settings. `$HERMES_HOME/hermes-tern/home.json` (only with the home screen experiment on): its notes, layout, and when each chat was last shown or acted in. While a chat runs, a temporary file holds the id of the session the pane shows; `hermes tern` reads it when the chat ends and deletes it. |
 
 ## How it works
 
