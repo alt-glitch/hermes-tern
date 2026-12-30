@@ -78,15 +78,20 @@ export function canSend(s: GateState): SendGate {
   }
 }
 
+/** Whether held `prompt` is a steer or redirect for the turn that runs. */
+export function joins(s: GateState, { mode, prompt }: Held): boolean {
+  return canSend(s).kind === 'busy' && mode !== undefined && mode !== 'queue' && !prompt.images.length
+}
+
 /** Whether held `prompt` may go: a steer or redirect joins the running turn at once, and the rest wait for a model pick. */
-export function canGo(s: GateState, { mode, prompt }: Held): boolean {
+export function canGo(s: GateState, held: Held): boolean {
   const { kind } = canSend(s)
 
-  if (!mode) {
+  if (!held.mode) {
     return kind === 'send' && !s.awaitingStartup && !s.picking
   }
 
-  return kind !== 'hold' && (!s.picking || (kind === 'busy' && mode !== 'queue' && !prompt.images.length))
+  return kind !== 'hold' && (!s.picking || joins(s, held))
 }
 
 /** Whether the view may move to another session: `wait` says why not. */

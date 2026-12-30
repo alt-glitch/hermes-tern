@@ -161,7 +161,7 @@ function recordingHost() {
     notices: { reset: rec('notices.reset') },
     processes: { poke: rec('processes.poke') },
     prs: { adopt: rec('prs.adopt') },
-    queue: { server: { reset: rec('queue.reset') } },
+    queue: { giveBack: rec('queue.giveBack'), server: { reset: rec('queue.reset') } },
     readBusyMode: rec('readBusyMode'),
     restoreCompactions: rec('restoreCompactions'),
     reportCwd: rec('reportCwd'),
@@ -192,7 +192,7 @@ describe('adoptSteps', () => {
     session_id: 'b'
   }
 
-  it("runs an adopt's steps in today's order, the ids first", () => {
+  it("runs an adopt's steps in today's order, the ids before what reads them", () => {
     const { host, log } = recordingHost()
     host.state.ref = { live: a, stored: storedSessionId('sa') }
     log.length = 0
@@ -200,6 +200,8 @@ describe('adoptSteps', () => {
     adoptAll(adoptSteps(host), { previous: host.state.ref, r: resumed, ref: { live: b, stored: storedSessionId('sb') } })
 
     expect(log).toEqual([
+      // What was entered for the last session goes back to the composer before this one can take it.
+      'queue.giveBack',
       'ref b',
       // Another session: the transcript starts over at once, and the last one's sheets and busy-input mode go.
       'transcript.reset other',

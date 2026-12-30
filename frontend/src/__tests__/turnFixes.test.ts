@@ -189,6 +189,7 @@ function queueSetup() {
   const host: QueueHost = {
     busy: () => true,
     canDrain: () => state.canDrain,
+    joins: () => false,
     changed: () => undefined,
     gw: gw.client,
     restore: prompt => log.push(`restore ${prompt.text}`),

@@ -38,6 +38,7 @@ function setup({ busy = true, canDrain = false, sid = S1 }: { busy?: boolean; ca
   const host: QueueHost = {
     busy: () => state.busy,
     canDrain: () => state.canDrain,
+    joins: () => false,
     changed: () => undefined,
     gw: gw.client,
     restore: prompt => log.push(`restore ${prompt.text}`),

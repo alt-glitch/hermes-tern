@@ -221,6 +221,48 @@ describe('App: a model switch', () => {
     await vi.waitFor(() => expect(queuedRows()).toEqual([{ actions: ['steer', 'edit'], text: 'meanwhile' }]))
   })
 
+  it('messages entered for a chat never reach the next one: a lost gateway, or a new runtime session, returns them to the composer', async () => {
+    const { answer, app, emit, enter, sent } = start({}, ['session.mutate', 'shell.exec'])
+    const { composer, queue, state } = app.stores
+    state.busyMode = 'steer'
+    await enter('first {!slow}')
+    // No turn runs yet: there is nothing to steer, so it waits too.
+    await enter('second')
+    expect(sent('session.steer')).toEqual([])
+    emit('exit', null)
+    await answer('shell.exec', new Error('disconnected'))
+    expect(composer.take()).toBe('first {!slow}\nsecond')
+    // One entered while no chat is open is for the next.
+    await enter('new chat')
+    queue.giveBack()
+    given.session(app, 'another')
+    queue.drain()
+    await settle()
+    expect(sent('prompt.submit').map(p => p['text'])).toEqual(['new chat'])
+    app.stores.activity.endBusy()
+    state.busyMode = 'queue'
+
+    await enter('/model next')
+    await enter('for next')
+    await app.stores.life.reload(storedSessionId('stored'))
+    await settle()
+    expect(sent('prompt.submit')).toHaveLength(1)
+    expect(composer.take()).toBe('for next')
+  })
+
+  it('during a turn a slow {!cmd} holds back the messages queued after it, not a steer', async () => {
+    const { answer, app, enter, texts } = start({ 'session.steer': () => ({ status: 'queued' }) }, ['shell.exec'])
+    given.busy(app.stores, { ...busy })
+    await enter('check {!slow}')
+    await enter('after')
+    app.stores.state.busyMode = 'steer'
+    await enter('stop that')
+    expect(texts('session.steer')).toEqual(['stop that'])
+    expect(texts('prompt.submit')).toEqual([])
+    await answer('shell.exec', { code: 0, stderr: '', stdout: 'done' })
+    expect(texts('prompt.submit')).toEqual(['check done', 'after'])
+  })
+
   it('sends quick picks one after the other, and an answer that comes after the view moved changes nothing there', async () => {
     const { answer, app, enter, hides, notices, sent, shows } = start({}, ['session.mutate', 'config.set', 'cli.exec'])
     await enter('/model first')

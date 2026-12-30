@@ -49,7 +49,7 @@ import type { SurfaceHost } from '../surface/host.js'
 import { Transcript } from '../transcript/store.js'
 import { Activity } from '../turn/activity.js'
 import { PromptQueue } from '../turn/queue.js'
-import { canGo, canSwitch, PromptRouter } from '../turn/router.js'
+import { canGo, canSwitch, joins, PromptRouter } from '../turn/router.js'
 import { agentFinishedLine, processExitedLine } from '../view/backgroundLines.js'
 import type { WelcomeContext } from '../view/welcome.js'
 
@@ -193,6 +193,7 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
   const queue: PromptQueue = new PromptQueue({
     busy: () => Boolean(activity.busy),
     canDrain: held => canGo(act().gates(), held),
+    joins: held => joins(act().gates(), held),
     changed,
     gw,
     restore: prompt => act().restore(prompt),

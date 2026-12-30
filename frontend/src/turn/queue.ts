@@ -64,6 +64,8 @@ export interface QueueHost {
   busy(): boolean
   /** Whether `held` may go now. */
   canDrain(held: Held): boolean
+  /** Whether `held` goes into the turn that runs. */
+  joins(held: Held): boolean
   /** Asks for a render. */
   changed(): void
   /** Puts a prompt that did not go back into the composer. */
@@ -76,8 +78,8 @@ export interface QueueHost {
 export class PromptQueue {
   /** Prompts held here until they can go: no session yet, a switch in flight, a model pick, or one before them. */
   #held: Held[] = []
-  /** A held prompt is on its way out: the next one waits for it. */
-  #sending = false
+  /** A held prompt on its way out: the next one waits for it, but one for the turn it left behind (`turn`) does not. */
+  #sending: { readonly turn: boolean } | undefined
   /** The shared gateway's queue for this session: its FIFO, this pane's admissions, the bubbles they owe. */
   readonly server = new ServerQueue<Admitted>()
   readonly #host: QueueHost
@@ -93,7 +95,7 @@ export class PromptQueue {
 
   /** Whether prompts entered for the shown session have not gone yet. */
   get unsent(): boolean {
-    return this.#sending || this.#held.some(h => h.mode)
+    return this.#sending !== undefined || this.#held.some(h => h.mode)
   }
 
   /** Holds `prompt` behind the others, to go as `mode` says (Held). */
@@ -101,10 +103,13 @@ export class PromptQueue {
     this.#held.push({ mode, prompt })
   }
 
-  /** Puts the held prompts back in the composer, before any newer draft. */
+  /**
+   * Puts the prompts entered for the shown session back in the composer, before any newer draft:
+   * their model pick failed, or that session is gone. Those for the session adopted next stay.
+   */
   giveBack() {
-    const back = this.#held
-    this.#held = []
+    const back = this.#held.filter(h => h.mode)
+    this.#held = this.#held.filter(h => !h.mode)
 
     // Each goes ahead of what is there, so the oldest goes last.
     for (const { prompt } of back.toReversed()) {
@@ -350,18 +355,25 @@ export class PromptQueue {
     })
   }
 
-  /** Sends the held prompts that may go, oldest first, each once the one before it is out. */
+  /**
+   * Sends the held prompts that may go, oldest first, each once the one before it is out. A slow
+   * `{!cmd}` in one that waits for the turn's end does not keep a steer from the turn.
+   */
   drain() {
-    const next = this.#sending ? undefined : this.#held.find(h => this.#host.canDrain(h))
+    const before = this.#sending
+    const next = this.#held.find(h => (before ? before.turn && this.#host.joins(h) : this.#host.canDrain(h)))
 
     if (!next) {
       return
     }
 
     this.#held = this.#held.filter(h => h !== next)
-    this.#sending = true
+    this.#sending ??= { turn: this.#host.busy() }
     void this.#host.send(next).then(() => {
-      this.#sending = false
+      if (!before) {
+        this.#sending = undefined
+      }
+
       this.drain()
     })
   }

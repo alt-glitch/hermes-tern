@@ -13,6 +13,7 @@ import type { PromptSheets } from '../prompts/sheets.js'
 import type { SessionLifecycle } from '../session/lifecycle.js'
 import type { Transcript } from '../transcript/store.js'
 import type { Activity } from '../turn/activity.js'
+import type { PromptQueue } from '../turn/queue.js'
 
 import { dispatcher, type EventCx } from './dispatch.js'
 import { eventLog } from './eventLog.js'
@@ -22,6 +23,7 @@ export type FollowCx = EventCx & {
   readonly activity: Pick<Activity, 'endBusy'>
   readonly reconnect: Pick<Reconnect, 'lost'>
   readonly life: Pick<SessionLifecycle, 'follow' | 'lost'>
+  readonly queue: Pick<PromptQueue, 'giveBack'>
   readonly sheets: Pick<PromptSheets, 'dropAll'>
   readonly transcript: Pick<Transcript, 'interrupt'>
   /** The development tap's file (HERMES_TERN_EVENT_LOG); empty for none. */
@@ -78,6 +80,8 @@ export function followGateway(gw: Pick<GatewayClient, 'attached' | 'drain' | 'on
     // reattaches, and nothing can answer the held requests now.
     cx.life.lost()
     cx.activity.endBusy()
+    // The next session may be another chat: what was entered for this one must not go there.
+    cx.queue.giveBack()
     // Nothing can answer the sheets either; the reattach re-opens the questions still pending.
     cx.sheets.dropAll()
     cx.transcript.interrupt()
