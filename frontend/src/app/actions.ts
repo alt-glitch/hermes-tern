@@ -7,6 +7,7 @@
 import type { ServerRequest } from '../wire/requests.js'
 import type { Key, Session } from '@stencil-hq/tern'
 import type { GatewayClient } from '@hermes/shared/gateway-client'
+import { looksLikeSlashCommand } from '@hermes/shared/slash'
 
 import { agentName } from '../agents/rows.js'
 import type { Hud, SheetPill } from '../chrome/hud.js'
@@ -254,9 +255,10 @@ export class AppActions {
   submit(raw: string, busy: BusyMode = this.#cx.state.busyMode, pasted: readonly string[] = []) {
     const { attachments, composer, transcript } = this.#cx
     const text = raw.trim()
+    const isCommand = looksLikeSlashCommand(text)
 
     // An image still uploading would miss the prompt: the words wait in the composer for it.
-    if (attachments.uploading && !text.startsWith('/')) {
+    if (attachments.uploading && !isCommand) {
       composer.set(raw, { pasted })
       transcript.notice('An image is still attaching. Send again in a moment.', 'warning')
 
@@ -268,7 +270,7 @@ export class AppActions {
       return
     }
 
-    if (text.startsWith('/')) {
+    if (isCommand) {
       void runSlash(text, this.slash)
 
       return
