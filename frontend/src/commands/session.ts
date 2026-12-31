@@ -291,7 +291,15 @@ const guarded =
   }
 
 const COMMANDS: readonly SessionCommand[] = [
-  { name: 'undo', run: host => rewind(host, 'undo') },
+  {
+    name: 'undo',
+    run: (host, arg) => {
+      if (arg.trim()) {
+        return host.notice('/undo does not accept arguments. Use /undo without a count.')
+      }
+      return rewind(host, 'undo')
+    }
+  },
   { name: 'retry', run: host => rewind(host, 'retry') },
   { aliases: ['compact'], name: 'compress', run: compress },
   { aliases: ['fork'], name: 'branch', run: branch },

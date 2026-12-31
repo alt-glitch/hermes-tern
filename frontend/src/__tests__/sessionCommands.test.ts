@@ -1,3 +1,4 @@
+
 import { describe, expect, it, vi } from 'vitest'
 
 import { compressReport, SESSION_COMMANDS, type SessionHost } from '../commands/session.js'
@@ -153,6 +154,18 @@ describe('session commands', () => {
     })
     expect(h.reload).toHaveBeenCalled()
     expect(h.notice).toHaveBeenCalledWith('Undid 2 messages.')
+  })
+
+  it('/undo rejects arguments without mutating the session', async () => {
+    const { h, request } = host()
+
+    await run('undo', h, '3')
+
+    expect(mutation(request)).toBeUndefined()
+    expect(h.reload).not.toHaveBeenCalled()
+    expect(h.notice).toHaveBeenCalledWith(
+      '/undo does not accept arguments. Use /undo without a count.'
+    )
   })
 
   it('/undo with no user turn writes nothing', async () => {
