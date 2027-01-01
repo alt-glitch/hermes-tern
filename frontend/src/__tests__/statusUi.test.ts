@@ -8,6 +8,8 @@ import { join } from 'node:path'
 import { type Key, plain } from '@stencil-hq/tern'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { liveSessionId } from '../core/ids.js'
+
 import { FakeGateway, fakeTern, given, key, must, type Reply } from './fakes.js'
 
 vi.mock('@hermes/shared/prompt-history', () => ({ append: () => undefined, load: () => [] }))
@@ -209,6 +211,144 @@ describe('App: fast mode', () => {
     await press(key('enter'))
     await vi.waitFor(() => expect(sent('config.set')).toEqual([{ key: 'fast', session_id: 's1', value: 'fast' }]))
     expect(sent('session.mutate')[0]).toMatchObject({ operation: 'model', payload: { model: 'b', provider: 'p' } })
+  })
+
+  it('the model picker Save as default (Ctrl+S) persists model.provider and model.default after switching', async () => {
+    const { app, press, sent } = setup({
+      'cli.exec': () => ({ blocked: false, code: 0, output: 'ok' }),
+      'config.set': () => ({ key: 'reasoning', scope: 'global', value: 'high' }),
+      'model.options': () => ({
+        model: 'a',
+        provider: 'p',
+        providers: [{ capabilities: { b: { fast: false, reasoning: true } }, is_current: true, models: ['a', 'b'], name: 'P', slug: 'p' }]
+      }),
+      'session.mutate': () => ({ model: 'b', provider: 'p', status: 'applied' }),
+      'session.resume': () => ({ execution_generation: 1, revision: 1 })
+    })
+    given.info(app, { model: 'a', reasoning_effort: 'medium' })
+
+    openModelPicker(app)
+    await settle()
+    await press(key('down'))
+    await press(key('s', { ctrl: true }))
+    await press(key('e', { ctrl: true }))
+    await press(key('enter'))
+    await vi.waitFor(() =>
+      expect(sent('cli.exec')).toEqual([
+        { argv: ['config', 'set', 'model.provider', 'p'] },
+        { argv: ['config', 'set', 'model.default', 'b'] }
+      ])
+    )
+    await settle()
+    expect(app.transcript.entries.at(-1)).toMatchObject({ text: 'Saved b as default.' })
+    expect(sent('config.set')).toEqual([{ key: 'reasoning', scope: 'global', session_id: 's1', value: 'high' }])
+  })
+
+  it('does not write config until an expensive model switch is confirmed', async () => {
+    const replies = [{ confirm: 'tok-1', confirm_message: 'Pricey model', status: 'confirmation_required' }, { model: 'pricey' }]
+    const { app, press, sent } = setup({
+      'cli.exec': () => ({ blocked: false, code: 0, output: 'ok' }),
+      'model.options': () => ({
+        model: 'a',
+        provider: 'p',
+        providers: [{ is_current: true, models: ['a', 'pricey'], name: 'P', slug: 'p' }]
+      }),
+      'session.mutate': () => replies.shift(),
+      'session.resume': () => ({ execution_generation: 1, revision: 1 })
+    })
+    given.info(app, { model: 'a', reasoning_effort: 'medium' })
+
+    openModelPicker(app, true)
+    await settle()
+    await press(key('down'))
+    await press(key('enter'))
+    await settle()
+    expect(sent('cli.exec')).toEqual([])
+    expect(app.session.info?.model).toBe('a')
+    await press(key('enter'))
+    expect(sent('session.mutate')[1]).toMatchObject({ payload: { confirm: 'tok-1', model: 'pricey' } })
+    expect(sent('cli.exec')[0]).toEqual({ argv: ['config', 'set', 'model.provider', 'p'] })
+  })
+
+  it('opens the model picker at once on the rows read after the start, while refreshing in the background', async () => {
+    vi.useFakeTimers()
+    let resolveRefresh!: (v: unknown) => void
+    let calls = 0
+    const { app } = setup({
+      'model.options': () => {
+        calls += 1
+
+        if (calls === 1) {
+          return {
+            model: 'a',
+            provider: 'p',
+            providers: [{ is_current: true, models: ['a', 'b'], name: 'P', slug: 'p' }]
+          }
+        }
+
+        return new Promise(resolve => {
+          resolveRefresh = resolve
+        })
+      }
+    })
+    given.info(app, { model: 'a', reasoning_effort: 'medium' })
+    await vi.advanceTimersByTimeAsync(1000)
+    vi.useRealTimers()
+
+    openModelPicker(app)
+    expect(app.overlays.at(-1)?.node('layer.models')).toMatchObject({ props: { state: 'ready', total: 2 } })
+
+    resolveRefresh({
+      model: 'a',
+      provider: 'p',
+      providers: [{ is_current: true, models: ['a', 'b', 'c'], name: 'P', slug: 'p' }]
+    })
+    await settle()
+    expect(app.overlays.at(-1)?.node('layer.models')).toMatchObject({ props: { state: 'ready', total: 3 } })
+  })
+
+  it('shares the rows across sessions but not the current mark, keeps requests in flight per session and ignores refreshes after close', async () => {
+    const pending = new Map<string, (v: unknown) => void>()
+    const { app, press } = setup({
+      'model.options': p => {
+        const sid = String(p['session_id'] ?? '')
+
+        return new Promise(resolve => {
+          pending.set(sid, resolve)
+        })
+      }
+    })
+    given.info(app, { model: 'a', reasoning_effort: 'medium' })
+
+    openModelPicker(app)
+    expect(pending.has('s1')).toBe(true)
+
+    // Close before s1's refresh resolves, then switch to s2 and open /model: s2 shows s1's rows at once and asks for its own.
+    await press(key('escape'))
+    pending.get('s1')?.({
+      model: 'a',
+      provider: 'p',
+      providers: [
+        { is_current: true, models: ['a', 'b'], name: 'P', slug: 'p' },
+        { models: ['b'], name: 'Q', slug: 'q' }
+      ]
+    })
+    await settle()
+    expect(app.overlays).toHaveLength(0)
+
+    app.session.ref = { ...app.session.ref, live: liveSessionId('s2') }
+    given.info(app, { model: 'b', provider: 'q' })
+    openModelPicker(app)
+    expect(app.overlays.at(-1)?.node('layer.models')).toMatchObject({ props: { current: ['q\tb'], state: 'ready' } })
+    expect(pending.has('s2')).toBe(true)
+
+    pending.get('s2')?.({
+      model: 'b',
+      provider: 'p',
+      providers: [{ is_current: true, models: ['b'], name: 'P', slug: 'p' }]
+    })
+    await settle()
+    expect(app.overlays.at(-1)?.node('layer.models')).toMatchObject({ props: { current: ['p\tb'], state: 'ready' } })
   })
 })
 

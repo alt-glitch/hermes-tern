@@ -25,7 +25,7 @@ import { callIn, callsWhere, findCall, isBackgroundCall, isTodoName, isToolError
 import { Compactions } from './compactions.js'
 import { history, placeCompactions, storedUser } from './history.js'
 import { continuation, displayNotice, failure, internalNotice, passable, type UserPrompt, userEntry } from './messages.js'
-import { currentTodos, todosOf, toTodos } from './todos.js'
+import { TodoCache, todosOf, toTodos } from './todos.js'
 import { endThinking, trailingText, usageSince } from './turns.js'
 
 /** The ordered entries of one session, plus the event reducer that grows them. */
@@ -50,6 +50,7 @@ export class Transcript {
    * `segment`. A delta with the same pair and an `offset` above 0 is more of the same model reply.
    */
   #reply: { block: Extract<Block, { kind: 'text' }>; segment: string } | undefined
+  readonly #todos = new TodoCache()
   /** The compactions part: a compaction's start, end and take-back, the context readings that size it, its stored summary. */
   readonly compactions = new Compactions({ entries: () => this.#entries, id: prefix => this.id(prefix), live: () => this.#live })
 
@@ -70,6 +71,7 @@ export class Transcript {
     this.#ended = undefined
     this.#continued = undefined
     this.#sessionUsage = usage
+    this.#todos.invalidate()
 
     if (session === 'other') {
       this.#counters = undefined
@@ -505,6 +507,7 @@ export class Transcript {
     this.#live = undefined
     this.#ended = undefined
     this.#entries = history({ id: prefix => this.id(prefix), kept, messages })
+    this.#todos.invalidate()
   }
 
   /**
@@ -544,12 +547,13 @@ export class Transcript {
   /** Changes `call` from outside the reducer (`change` writes it), and marks the turn holding it changed. */
   mutateCall(call: ToolCall, change: (call: ToolCall) => void) {
     change(call)
+    this.#todos.invalidate()
     this.touchCall(call)
   }
 
   /** The agent's todo list as its newest snapshot left it (any turn), if it ever made one. */
   currentTodos(): Todo[] | undefined {
-    return currentTodos(this.#entries)
+    return this.#todos.read(this.#entries)
   }
 
   /** The delegate_task calls in the transcript, oldest first. */

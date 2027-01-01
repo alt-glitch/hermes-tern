@@ -1,39 +1,48 @@
-"""What Tern draws in a reply, told to the agent of a conversation the Tern frontend created.
+"""What Tern draws in a reply, told to the agent of a conversation created or viewed in Tern.
 
-Tern's `md` node draws more than Markdown: mermaid (through merman), svg and 3D fences, TeX math,
-callouts and file links, and the frontend turns a ``MEDIA:`` line into Tern's media viewer. Nothing
-in Hermes says so: a session the plugin's frontend attaches to gets the Ink TUI's platform hint.
-The section is frozen into a session's prompt when its first turn builds it, and only a session the
-plugin's frontend created gets it: the frontend names itself ``hermes-tern`` on ``session.create``
-(``frontend/src/hermes/gatewayClient.ts``), and Hermes hands that name to prompt sections as
-``info["client"]``. The platform cannot tell: a gateway the desktop app started reads every session
-as ``desktop``. The name is the client's own label, which is enough for a hint about drawing.
+Tern's `md` node draws more than Markdown: mermaid (through merman), inline svg, 3D fences, TeX math,
+native images, GitHub README HTML (`<details>`, `<kbd>`, `<img>`), callouts, color swatches, and
+file links, and the frontend turns standalone `MEDIA:` lines into Tern's media viewer. The section
+is frozen into a session's prompt when its first turn or compaction builds it, for any non-subagent
+session created by ``hermes-tern`` or currently shown in a live Tern pane (``viewers.py``).
 """
 
 from __future__ import annotations
 
 from typing import Any, Mapping
 
+from . import viewers
+
 # The client name the frontend sends on session.create (frontend/src/hermes/gatewayClient.ts CLIENT).
 CLIENT = "hermes-tern"
 
 PROMPT = """<tern_rendering>
-This conversation is shown in Tern, which draws your Markdown natively. Use a figure when it says more than prose; keep short answers plain, and never announce or restate a figure.
-- Flow, sequence, state, structure or dependencies: a ```mermaid diagram. Tern draws (merman, Mermaid 12): flowchart, sequenceDiagram, classDiagram, stateDiagram-v2, erDiagram, gantt, gitGraph, journey, timeline, mindmap, kanban, quadrantChart, xychart, sankey-beta, packet, radar-beta, block-beta, C4Context, requirementDiagram, treemap-beta, treeView-beta, ishikawa-beta, venn-beta, swimlane-beta, railroad-beta (also -ebnf-beta, -abnf-beta, -peg-beta), wardley-beta, cynefin-beta, agentflow-beta, eventmodeling, usecase-beta, zenuml, pie. Write each header exactly as listed. Never architecture-beta (Tern does not draw it): use flowchart subgraphs or C4Context. Quote labels with spaces or punctuation: A["Parse (step 1)"]. No HTML in labels except <br/>. In sequenceDiagram, a # cuts a label short (write PR 123, not PR #123), and a participant named like a keyword needs an alias: participant E as End User.
-- What mermaid cannot draw (a layout, mockup, geometry, custom chart, infographic): a ```svg block; it shows inline as a picture in the theme's colors. viewBox sets the size (1 unit is about 1px, at most 1000 wide; font-size 14 is body text). Color only with currentColor and var(--fg), var(--muted), var(--border), var(--surface), var(--accent), var(--success), var(--warning), var(--error), series var(--c1) to var(--c6). No background, no scripts, no animation, no <foreignObject>, no external href.
-- Math: $...$ inline, $$...$$ on its own lines for display (a ```math fence stays code). Write a literal dollar sign as \\$.
-- A 3D model as text: a ```stl, ```obj, ```ply, ```wrl or ```gltf block shows a model the user can turn (gltf: the JSON, with its buffer as a base64 data URI).
-- An image, PDF, video, audio or 3D file on disk: put MEDIA:/absolute/path alone on its own line; Tern shows it there. A Markdown image ![...](...) does not render here.
-- Tables for comparisons (a cell that is exactly high, medium or low shows as a severity pill), task lists, and callouts: > [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION].
-- File references become links that open the file at the line: `src/app.ts:42`. Relative paths resolve against {cwd}; for a file outside it, write the absolute path or a ~/ path.
-- A full HTML page or site: write the file and run `tern browser '{"op":"open","owner":'"$TERN_PANE"',"url":"file:///absolute/page.html","how":"beside"}'` (the http URL when you serve it); it opens in a browser block beside the chat. `tern open` shows an .html file as source, and HTML in a reply shows as text.
-- Figures are checked after your reply; if one does not render you get its error and resend only that figure.
+This chat renders in Tern with native Mermaid, SVG, charts, math, images, callouts, and side panes. Keep short factual answers plain. When explaining how something works, walking through architecture or flows, debugging a root cause, comparing options, or showing metrics or plans, lead with inline visuals: prefer 2-3 small focused figures over one giant diagram, and never restate what a figure shows.
+
+- **Mermaid (```mermaid)** - match the shape, don't default to flowchart:
+  - Architecture/flows: flowchart, C4Context/C4Container, block-beta, swimlane-beta
+  - Calls/states/journeys: sequenceDiagram, stateDiagram-v2, journey
+  - Data/tradeoffs: xychart, quadrantChart, pie, sankey-beta, radar-beta
+  - Time/plans: timeline, gantt, gitGraph, kanban
+  - Schemas/trees/bits: erDiagram, classDiagram, treemap-beta, treeView-beta, mindmap, packet, venn-beta, ishikawa-beta
+  - Never architecture-beta (use flowchart subgraphs or C4Context). Quote labels with spaces/punctuation (`A["Parse (1)"]`); `<br/>` only for breaks. In sequenceDiagram: no `;` or `#` (`PR 123`), alias keywords (`participant E as End User`), never end on a self-message (`A->>A:`).
+- **Inline SVG (```svg)** - UI mockups, before/after layouts, box/memory sketches, custom charts. Set `viewBox` (1 unit~1px, width<=960, `font-size="14"` body); color only with `currentColor` or `var(...)` using `--fg`, `--muted`, `--border`, `--surface`, `--accent`, `--success`, `--warning`, `--error`, `--c1`..`--c6`. No background, scripts, animation, `<foreignObject>`, or external `href`.
+- **Structure:** Tables for comparisons/audits (`high`/`medium`/`low` cell -> severity pill); `> [!NOTE]`/`[!TIP]`/`[!IMPORTANT]`/`[!WARNING]`/`[!CAUTION]` for takeaways/risks; task lists; hex swatches (`#7c5cff`); `<details><summary>...</summary>` to fold detail.
+- **Media, math & 3D:** `![alt](src)` (local/`file://`/`data:`/`http(s)`) and `<img src width height>` render inline; `MEDIA:/abs/path` alone on a line for PDF/video/audio/3D. Math: `$...$` inline, `$$...$$` display (escape `\\$`). 3D fences: `stl`, `obj`, `ply`, `wrl`, `gltf`.
+- **Files & panes:** `src/app.ts:42` links to line (relative resolves against {cwd}; absolute/`~/` outside). Interactive HTML: `tern browser '{"op":"open","owner":'"$TERN_PANE"',"url":"file:///abs/page.html","how":"beside"}'` (`tern open` shows HTML as source). `tern open --split right PATH` opens files/SQLite/3D beside the chat.
+- Figures are checked after reply; on error, resend only the fixed figure.
 </tern_rendering>"""
 
 
 def section(info: Mapping[str, Any]) -> str:
-    """The section for a session the Tern frontend created, else nothing."""
-    if info.get("client") != CLIENT:
+    """The section for a non-subagent session created or currently viewed by the Tern frontend."""
+    if info.get("source") == "subagent":
+        return ""
+    sid = info.get("session_id")
+    in_tern = info.get("client") == CLIENT or (
+        isinstance(sid, str) and bool(sid) and viewers.viewer_of([sid]) is not None
+    )
+    if not in_tern:
         return ""
     return PROMPT.replace("{cwd}", str(info.get("cwd") or "the chat's working directory"))
 

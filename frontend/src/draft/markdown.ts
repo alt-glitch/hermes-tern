@@ -27,6 +27,33 @@ const ITALIC_UNDERSCORE = /(?<![\w\\])_(?=[^\s_])([^\n_]*?[^\s_\\])_(?![\w])/g
 const STRIKE = /~~(?=\S)([^\n]*?\S)~~/g
 const LINK = /\[(?<label>[^\]\n]+)\]\(([^)\s]+)\)/g
 
+// Bitmask tokens for per-character Markdown styling (ordered so outer marks precede inner marks).
+const TOKENS = ['strong', 'muted', 'link', 'del', 'em', 'code', 'accent', 'dim'] as const
+type Token = (typeof TOKENS)[number]
+const BIT: Record<Token, number> = {
+  accent: 1 << 6,
+  code: 1 << 5,
+  del: 1 << 3,
+  dim: 1 << 7,
+  em: 1 << 4,
+  link: 1 << 2,
+  muted: 1 << 1,
+  strong: 1 << 0
+}
+const MASK_CLASS: readonly string[] = Array.from({ length: 256 }, (_, mask) => {
+  const parts: string[] = []
+
+  for (let i = 0; i < TOKENS.length; i++) {
+    const token = TOKENS[i]
+
+    if (token && (mask & (1 << i)) !== 0) {
+      parts.push(token)
+    }
+  }
+
+  return parts.join(' ')
+})
+
 /**
  * The draft's Markdown as non-overlapping `decor` runs: markers dim, bold `strong`, italic
  * `em`, code `code`, headings `strong`, list markers `accent`. Nested marks combine their
@@ -37,12 +64,13 @@ export function markdownDecor(text: string): Decor[] {
     return []
   }
 
-  const marks: string[][] = Array.from({ length: text.length }, () => [])
-  const mark = (from: number, to: number, s: string) => {
-    for (const tokens of marks.slice(from, to)) {
-      if (!tokens.includes(s)) {
-        tokens.push(s)
-      }
+  const marks = new Uint8Array(text.length)
+  const mark = (from: number, to: number, s: Token) => {
+    const bit = BIT[s]
+    const hi = Math.min(to, marks.length)
+
+    for (let i = Math.max(0, from); i < hi; i++) {
+      marks[i] = (marks[i] ?? 0) | bit
     }
   }
 
@@ -68,7 +96,7 @@ export function markdownDecor(text: string): Decor[] {
 }
 
 /** One line outside a fence: its block marker, then its inline marks. */
-function blockMarks(line: string, at: number, mark: (from: number, to: number, s: string) => void) {
+function blockMarks(line: string, at: number, mark: (from: number, to: number, s: Token) => void) {
   if (RULE.test(line)) {
     return mark(at, at + line.length, 'dim')
   }
@@ -108,7 +136,7 @@ function blockMarks(line: string, at: number, mark: (from: number, to: number, s
   inlineMarks(line, body, at, mark)
 }
 
-function inlineMarks(line: string, from: number, at: number, mark: (from: number, to: number, s: string) => void) {
+function inlineMarks(line: string, from: number, at: number, mark: (from: number, to: number, s: Token) => void) {
   let rest = ' '.repeat(from) + line.slice(from)
   // Blanks a styled run out of `rest`, so later marks don't read inside it.
   const take = (start: number, len: number) => {
@@ -132,7 +160,7 @@ function inlineMarks(line: string, from: number, at: number, mark: (from: number
     take(m.index + 2 + label, m[0].length - 2 - label)
   }
 
-  const pair = (re: RegExp, marker: number, s: string) => {
+  const pair = (re: RegExp, marker: number, s: Token) => {
     for (const m of [...rest.matchAll(re)]) {
       const len = m[0].length
       mark(at + m.index, at + m.index + marker, 'dim')
@@ -150,23 +178,29 @@ function inlineMarks(line: string, from: number, at: number, mark: (from: number
   pair(ITALIC_UNDERSCORE, 1, 'em')
 }
 
-/** Per-character token lists as maximal runs. */
-function runs(marks: string[][]): Decor[] {
+/** Per-character bitmask as maximal runs. */
+function runs(marks: Uint8Array): Decor[] {
   const out: Decor[] = []
   let from = 0
+  let cur = marks[0] ?? 0
 
   for (let i = 1; i <= marks.length; i++) {
-    const s = marks[from]?.join(' ') ?? ''
+    const next = i < marks.length ? (marks[i] ?? 0) : -1
 
-    if (i < marks.length && marks[i]?.join(' ') === s) {
+    if (next === cur) {
       continue
     }
 
-    if (s) {
-      out.push({ from, s, to: i })
+    if (cur !== 0) {
+      const s = MASK_CLASS[cur]
+
+      if (s) {
+        out.push({ from, s, to: i })
+      }
     }
 
     from = i
+    cur = next
   }
 
   return out

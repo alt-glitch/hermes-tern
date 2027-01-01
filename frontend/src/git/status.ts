@@ -3,9 +3,13 @@
 // how far apart they are, and every changed file with its added and removed lines.
 
 import { execFile } from 'node:child_process'
+import { readFile, stat } from 'node:fs/promises'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
+const MAX_UNTRACKED_BYTES = 2 * 1024 * 1024
+const ROOT_CACHE = new Map<string, string>()
 
 export interface ChangedFile {
   path: string
@@ -99,24 +103,81 @@ export function applyNumstat(files: ChangedFile[], text: string) {
   }
 }
 
+/** Counts lines in an untracked text file without spawning `git diff --no-index`; binary or oversized files count as 0. */
+async function countFileLines(path: string): Promise<number> {
+  try {
+    const info = await stat(path)
+
+    if (!info.isFile() || info.size === 0 || info.size > MAX_UNTRACKED_BYTES) {
+      return 0
+    }
+
+    const buf = await readFile(path)
+    // Match git's binary heuristic: a NUL byte in the first 8 KiB marks binary.
+    const probe = Math.min(buf.length, 8192)
+
+    for (let i = 0; i < probe; i++) {
+      if (buf[i] === 0) {
+        return 0
+      }
+    }
+
+    let lines = 0
+
+    for (let i = 0; i < buf.length; i++) {
+      if (buf[i] === 10) {
+        lines++
+      }
+    }
+
+    return buf[buf.length - 1] === 10 ? lines : lines + 1
+  } catch {
+    return 0
+  }
+}
+
+async function gitRoot(cwd: string): Promise<string> {
+  const cached = ROOT_CACHE.get(cwd)
+
+  if (cached) {
+    return cached
+  }
+
+  const root = (await git(cwd, 'rev-parse', '--show-toplevel')).trim()
+
+  if (ROOT_CACHE.size >= 32) {
+    ROOT_CACHE.clear()
+  }
+
+  ROOT_CACHE.set(cwd, root)
+
+  return root
+}
+
 /** The state of the checkout holding `cwd`; undefined outside git. */
 export async function gitState(cwd: string): Promise<GitState | undefined> {
   try {
-    const root = (await git(cwd, 'rev-parse', '--show-toplevel')).trim()
-    const state = parseStatus(await git(root, 'status', '--porcelain=2', '--branch', '--untracked-files=all', '-z'))
+    const root = await gitRoot(cwd)
     // Against HEAD: staged and unstaged together. A repository with no commit yet has no HEAD.
-    const numstat = await git(root, 'diff', '--numstat', '-z', '-M', 'HEAD').catch(() => '')
+    const [rawStatus, numstat] = await Promise.all([
+      git(root, 'status', '--porcelain=2', '--branch', '--untracked-files=all', '-z'),
+      git(root, 'diff', '--numstat', '-z', '-M', 'HEAD').catch(() => '')
+    ])
+    const state = parseStatus(rawStatus)
     applyNumstat(state.files, numstat)
 
-    // A new file's lines are all added; count them for the first few.
-    for (const f of state.files.filter(x => x.status === 'untracked').slice(0, 50)) {
-      const out = await git(root, 'diff', '--no-index', '--numstat', '-z', '--', '/dev/null', f.path).catch((e: { stdout?: string }) => e.stdout ?? '')
-      // `--no-index` exits 1 when they differ; its numstat reads as a rename from `/dev/null`.
-      applyNumstat([f], out)
-    }
+    // A new file's lines are all added; count them in parallel without spawning git per file.
+    const untracked = state.files.filter(x => x.status === 'untracked').slice(0, 50)
+    await Promise.all(
+      untracked.map(async f => {
+        f.additions = await countFileLines(join(root, f.path))
+      })
+    )
 
     return { root, ...state }
   } catch {
+    ROOT_CACHE.delete(cwd)
+
     return undefined
   }
 }

@@ -38,11 +38,17 @@ function setup({ busy = true, canDrain = false, sid = S1 }: { busy?: boolean; ca
   const host: QueueHost = {
     busy: () => state.busy,
     canDrain: () => state.canDrain,
+    joins: () => false,
     changed: () => undefined,
-    expanded: (_sid, prompt) => Promise.resolve(prompt),
     gw: gw.client,
     restore: prompt => log.push(`restore ${prompt.text}`),
-    send: prompt => log.push(`send ${prompt.text}`),
+    // A turn runs from here: the next held prompt waits for its end.
+    send: ({ prompt }) => {
+      log.push(`send ${prompt.text}`)
+      state.canDrain = false
+
+      return Promise.resolve()
+    },
     ticket: () => sessionTicket(() => state.sid, new AbortController().signal),
     transcript: {
       notice: (text, tone) => log.push(`${tone ?? 'info'}: ${text}`),
@@ -267,6 +273,7 @@ describe('the dock’s queued rows', () => {
 
     expect(drawn([{ kind: 'local', steer: true, text: 'a' }])).toEqual([{ ...look, actions: ['steer', 'edit'] }])
     expect(drawn([{ kind: 'local', steer: true, text: 'a' }], false)).toEqual([{ ...look, actions: ['edit'] }])
+    expect(drawn([{ kind: 'local', steer: false, text: 'a', why: 'waits for the model switch' }])).toEqual([{ ...look, actions: ['edit'], title: 'Queued: waits for the model switch' }])
   })
 
   it("draws this pane's admission with Edit, and Steer unless it carries images", () => {

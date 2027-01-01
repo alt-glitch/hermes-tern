@@ -11,6 +11,8 @@ import type { NoticeStrip } from '../chrome/notices.js'
 import type { Sidebar } from '../chrome/sidebar.js'
 import type { ConnectWatcher } from '../connections/watcher.js'
 import { durable, type DurableSessionId, type LiveSessionId, type SessionIds, type SessionRef } from '../core/ids.js'
+import { isFresh } from '../home/model.js'
+import type { HomeStore } from '../home/store.js'
 import type { LinkedPrs } from '../prs/linked.js'
 import type { Media } from '../media.js'
 import type { ToolCall } from '../model.js'
@@ -32,7 +34,7 @@ import type { SessionTitle } from './title.js'
  * shared gateway's subscription, and the state of a turn a resumed session may be in.
  */
 export type Snapshot = Pick<AdaptedSnapshot, 'session_id'> &
-  Partial<Pick<AdaptedSnapshot, 'messages' | 'subscription_id'>> &
+  Partial<Pick<AdaptedSnapshot, 'messages' | 'open_requests' | 'prompts' | 'subscription_id'>> &
   Partial<Pick<SessionResumeResult, 'inflight' | 'pending_connection' | 'running' | 'status' | 'stored_session_id' | 'turn_started_at'>> & {
     info?: SessionInfo
   }
@@ -56,11 +58,12 @@ export interface AdoptHost {
   readonly agents: Pick<Agents, 'adopt' | 'scan'>
   readonly automation: Pick<Automation, 'adopt'>
   readonly connect: Pick<ConnectWatcher, 'restore' | 'watch'>
+  readonly home: Pick<HomeStore, 'refresh' | 'touch'>
   readonly media: Pick<Media, 'showAll'>
   readonly notices: Pick<NoticeStrip, 'reset'>
   readonly processes: Pick<Processes, 'poke'>
   readonly prs: Pick<LinkedPrs, 'adopt'>
-  readonly queue: { readonly server: Pick<PromptQueue['server'], 'reset'> }
+  readonly queue: Pick<PromptQueue, 'giveBack'> & { readonly server: Pick<PromptQueue['server'], 'reset'> }
   readonly sheets: Pick<PromptSheets, 'dropAll'>
   readonly sidebar: Pick<Sidebar, 'adopt'>
   readonly title: Pick<SessionTitle, 'adopt'>
@@ -92,7 +95,12 @@ export function adoptSteps(host: AdoptHost): readonly Adoptable[] {
   return [
     // The ids first: every step after reads the adopted session.
     {
-      adopt: ({ ref }) => {
+      adopt: ({ previous, ref }) => {
+        if (ref.live !== previous.live) {
+          // The model pick they waited for goes with the old runtime session.
+          host.queue.giveBack()
+        }
+
         state.ref = ref
       }
     },
@@ -104,9 +112,13 @@ export function adoptSteps(host: AdoptHost): readonly Adoptable[] {
         transcript.reset({ session: other ? 'other' : 'same', usage: r.info?.usage ?? undefined })
 
         if (other) {
-          // The last session's approvals and questions are not this one's (a resume hydrates its own after).
-          host.sheets.dropAll()
           state.busyMode = 'queue'
+        }
+
+        if (durable(ref) !== durable(previous)) {
+          // Another conversation: its approvals and questions are not this one's. A reattach keeps
+          // them (a lost connection leaves no live id, so `other` cannot tell), and the resume sorts them.
+          host.sheets.dropAll()
         }
       }
     },
@@ -175,6 +187,17 @@ export function adoptSteps(host: AdoptHost): readonly Adoptable[] {
     // A connect card the session's tool still waits on comes back on its call (after the turn's
     // rows: a row the history lacks is added to the running turn).
     { adopt: ({ r, ref }) => host.connect.restore(r.pending_connection, ref.live) },
+    {
+      // The user switched: the session left and the one shown now are seen and acted in up to now
+      // (home/: what runs after that ran on its own). A new session shows the home: its list is read afresh.
+      adopt: ({ previous, ref }) => {
+        host.home.touch([previous.live ?? '', previous.stored ?? '', ref.live, ref.stored ?? ''])
+
+        if (isFresh(transcript.entries)) {
+          void host.home.refresh()
+        }
+      }
+    },
     { adopt: () => host.changed() }
   ]
 }

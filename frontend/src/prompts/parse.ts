@@ -12,11 +12,18 @@ import type {
   VaultSaveLoginRequestParams,
   VaultUnlockRequestParams
 } from '@hermes/shared/gateway-events'
-import type { ServerRequest } from '@hermes/shared/json-rpc-channel'
+import type { ServerRequest } from '../wire/requests.js'
 
 import { type RequestOf, serverRequest, type Unread } from '../wire/requests.js'
 
-/** A dangerous command waiting on the user's decision. */
+/** One job of a batched schedule card: an allow names the `index` of each job it keeps. */
+export interface ApprovalJob {
+  index: number
+  name: string
+  summary: string
+}
+
+/** A dangerous command, or jobs to schedule, waiting on the user's decision. */
 export interface ApprovalPrompt {
   kind: 'approval'
   req: ServerRequest
@@ -28,6 +35,10 @@ export interface ApprovalPrompt {
   smartDenied: boolean
   /** The answers offered; the sheet (approval.tsx) sets the order it shows them in. */
   choices: ApprovalChoice[]
+  /** The jobs to pick from; none for any other approval. */
+  jobs: ApprovalJob[]
+  /** When it stops waiting (ms since the epoch); undefined when the request does not say. */
+  expiresAt: number | undefined
 }
 
 /** One clarify question; a question with no choices takes a typed answer. */
@@ -55,6 +66,8 @@ export interface ClarifyPrompt {
    * when the call asks more than one (hermes/sharedPrompts.ts finds it).
    */
   place: QuestionPlace | undefined
+  /** When it stops waiting (ms since the epoch); undefined when the request does not say. */
+  expiresAt: number | undefined
 }
 
 /** The methods that ask for one value typed into a field (two for a login). */
@@ -108,6 +121,7 @@ export function parsePrompt(req: ServerRequest): PromptRequest | undefined {
     case 'clarify':
       return {
         answers: lockedAnswers(known.params.answers),
+        expiresAt: expiryOf(req.params),
         kind: 'clarify',
         place: placeOf(req.params['place']),
         questions: questionsOf(known.params.questions),
@@ -149,15 +163,45 @@ function approvalOf(req: ServerRequest, { params: p }: RequestOf<'approval'>): A
     allowed.delete('session')
   }
 
+  const listed = req.params['jobs']
+  const jobs = jobsOf(listed)
+  // A card with a job this frontend cannot show can only be denied.
+  const unreadable = listed !== undefined && listed !== null && !(Array.isArray(listed) && jobs.length === listed.length)
+
   return {
-    choices: [...allowed],
+    choices: unreadable ? ['deny'] : [...allowed],
     command: text(p.command),
     description: text(p.description),
+    expiresAt: expiryOf(req.params),
+    jobs: unreadable ? [] : jobs,
     kind: 'approval',
     req,
     requestId: typeof p.request_id === 'string' ? p.request_id : undefined,
     smartDenied
   }
+}
+
+/** A schedule card's jobs: those with a whole-number index, which is what an answer names. */
+function jobsOf(raw: unknown): ApprovalJob[] {
+  return Array.isArray(raw)
+    ? raw.flatMap((job: unknown): ApprovalJob[] => {
+        const index: unknown = job && typeof job === 'object' ? Reflect.get(job, 'index') : undefined
+
+        return job && typeof job === 'object' && typeof index === 'number' && Number.isInteger(index)
+          ? [{ index, name: text(Reflect.get(job, 'name')), summary: text(Reflect.get(job, 'summary')) }]
+          : []
+      })
+    : []
+}
+
+/**
+ * When a shared prompt stops waiting, by this machine's clock: `remaining_s` (a snapshot's) counts
+ * from now, else `timeout_s` does, as the request has just opened.
+ */
+function expiryOf(params: ServerRequest['params']): number | undefined {
+  const left = [params['remaining_s'], params['timeout_s']].find(s => typeof s === 'number')
+
+  return typeof left === 'number' && left > 0 ? Date.now() + left * 1000 : undefined
 }
 
 /** clarify's questions: those with a qid and a question that is not blank. */

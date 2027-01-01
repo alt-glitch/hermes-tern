@@ -22,10 +22,12 @@ import { onKey } from '../draft/keys.js'
 import { followGateway } from '../gateway/follow.js'
 import type { LinkedPrs } from '../prs/linked.js'
 import type { PrRef } from '../prs/links.js'
-import { forgetPrList } from '../prs/listFile.js'
 import type { NoticeEntry } from '../model.js'
+import { loadCaps } from '../modelCaps.js'
 import { openHelp } from '../overlays/help.js'
+import { modelUpdated } from '../overlays/models.js'
 import type { Overlay } from '../overlays/overlay.js'
+import { openPrs } from '../overlays/pulls.js'
 import type { Cron } from '../processes/cron.js'
 import type { Processes } from '../processes/store.js'
 import type { Automation } from '../session/automation.js'
@@ -75,6 +77,10 @@ export class App implements ChatPorts {
   #surface!: SurfaceHost
   /** What each frame draws from (app/frame.ts); set once run() opened the surface. */
   #view: FrameCx | undefined
+  /** The last turn end the home was told this pane showed. */
+  #seenEnd: object | undefined
+  /** The last prompt the home was told the user sent here. */
+  #touchedBy: object | undefined
 
   /** `launch` and `settings` are what entry.ts read once at startup; unset, each reads its default. */
   constructor(tern: Session, gw: GatewayClient, version: string, { launch = readLaunchEnv(), settings = fileSettings() }: { launch?: LaunchEnv; settings?: SettingsSource } = {}) {
@@ -118,7 +124,9 @@ export class App implements ChatPorts {
       actions: this.#act.dock,
       aside: () => this.#tern.caps.features.includes('aside'),
       copies: this.#act,
-      surface: this.#surface
+      note: text => this.#note(text),
+      surface: this.#surface,
+      trayEnabled: () => this.#tern.caps.features.includes('tray')
     }
     s.theme.apply()
     // A card that throws draws as the generic one, and the pane says so once per tool name.
@@ -139,11 +147,13 @@ export class App implements ChatPorts {
 
     followGateway(this.#gw, {
       ...s,
+      changedStream: kind => this.#renders.requestStream(kind),
       checkFigures: p => this.#act.figures.afterReply(p),
       drain: () => s.queue.drain(),
       eventLog: this.#launch.eventLog,
       gw: this.#gw,
       labels: { busy: busyLabel, preparing: preparingLabel },
+      modelUpdated: r => modelUpdated(this, r),
       reportCwd: () => this.#act.reportCwd(),
       request: req => this.#act.onRequest(req),
       setCompacting: on => this.#act.setCompacting(on),
@@ -154,6 +164,8 @@ export class App implements ChatPorts {
     this.processes.poke()
     this.#frame()
     this.#surface.focus(INPUT_ID)
+    // The model picker's first open finds its rows here; a second in, so it delays nothing of the start.
+    s.timers.timeout(() => void loadCaps(this.#gw, this.session.ref.live), 1000)
     // Keys and Tern events until the pane closes, each followed by a render; then the app quits.
     void runInput(this.#tern, {
       after: () => this.changed(),
@@ -163,6 +175,7 @@ export class App implements ChatPorts {
     }).then(() => this.#end())
 
     const code = await this.#done.promise
+    s.home.see([this.session.ref.live ?? '', this.session.ref.stored ?? ''])
     // Bounded, as Ink's deferExitForClose: a dead socket must not hold the terminal. The plugin hears
     // that this pane stops showing the session (bounded too; a dead pane counts for nothing anyway).
     await Promise.all([
@@ -183,6 +196,7 @@ export class App implements ChatPorts {
    * Quitting calls it once the sessions detached (or the wait gave up), before Tern closes.
    */
   dispose() {
+    this.#renders.dispose()
     this.#act.dispose()
     disposeStores(this.stores)
   }
@@ -199,6 +213,21 @@ export class App implements ChatPorts {
   #reportStatus() {
     const s = this.stores
     const last = this.transcript.entries.findLast(e => e.kind === 'turn')
+
+    const ids = [this.session.ref.live ?? '', this.session.ref.stored ?? '']
+    // A prompt the user sent is them at the keys: what the session does after it, it does on its own.
+    const prompt = this.transcript.entries.findLast(e => e.kind === 'user')
+
+    if (prompt && prompt !== this.#touchedBy) {
+      this.#touchedBy = prompt
+      s.home.touch(ids)
+    }
+
+    // A reply this pane showed is seen: the home's last-look section lists only what finished unwatched.
+    if (last?.end && last.end !== this.#seenEnd) {
+      this.#seenEnd = last.end
+      s.home.see(ids)
+    }
 
     s.programStatus.sync({
       lastTurn: last?.end,
@@ -252,8 +281,8 @@ export class App implements ChatPorts {
     this.#surface.scroll(id, to)
   }
 
-  openPrs(pick?: PrRef) {
-    this.#act.openPrs(pick)
+  openPrs(pick?: PrRef): Promise<void> {
+    return openPrs(this, pick)
   }
 
   openAgent(id: string): Promise<void> {
@@ -267,7 +296,6 @@ export class App implements ChatPorts {
   /** The user quits (Ctrl+C twice, Ctrl+D, /quit): a later `hermes tern` in this pane starts a new session. */
   quit(code = 0) {
     forgetPane(this.#launch)
-    forgetPrList(this.#launch.pane)
     this.#end(code)
   }
 
@@ -291,6 +319,21 @@ export class App implements ChatPorts {
     return this.stores.life.resume(id)
   }
 
+  /** A message's right-click Save as note: `text` becomes a sticky note on the home screen. */
+  #note(text: string) {
+    if (this.stores.home.addNote(text)) {
+      this.notice('Saved as a note. It sticks to the home screen of a new chat.')
+    }
+  }
+
+  get experiments(): { readonly home: boolean } {
+    return this.stores.experiments
+  }
+
+  setExperiment(name: 'home', on: boolean) {
+    this.stores.setExperiment(name, on)
+  }
+
   setTheme(mode: ThemeMode) {
     this.stores.theme.set(mode)
     this.changed()
@@ -298,5 +341,15 @@ export class App implements ChatPorts {
 
   setEffort(value: string, scope: 'global' | 'session'): Promise<void> {
     return applyEffort(this, value, scope)
+  }
+
+  releasePrompts(taken: boolean) {
+    const { queue } = this.stores
+
+    if (!taken) {
+      queue.giveBack()
+    }
+
+    queue.drain()
   }
 }

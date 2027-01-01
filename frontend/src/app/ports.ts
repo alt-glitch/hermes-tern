@@ -31,6 +31,14 @@ export interface SessionView {
    * tier shows the change before the gateway's next session.info confirms it.
    */
   info: SessionInfo | null
+  /** A model picked whose request the gateway has not answered yet. */
+  pendingModel?: PendingModel
+}
+
+/** The model asked for, and the gateway's answer. */
+export interface PendingModel {
+  readonly name: string
+  readonly answer: Promise<unknown>
 }
 
 /** Everything the app lends; a consumer takes `Pick<ChatPorts, …>` of it. */
@@ -57,16 +65,22 @@ export interface ChatPorts extends OverlayHost {
   reveal(id: string): void
   /** Scrolls the scroll container holding node `id`. */
   scroll(id: string, to: ScrollTo): void
+  /** What is turned on in /experiments; each is off until the user turns it on. */
+  readonly experiments: { readonly home: boolean }
+  /** Turns experiment `name` on or off now and keeps it for the next launch. */
+  setExperiment(name: 'home', on: boolean): void
   /** Switches the theme mode now and keeps it for the next launch. */
   setTheme(mode: ThemeMode): void
   /** Sets the reasoning effort for this session, or as config.yaml's default for every new one. */
   setEffort(value: string, scope: 'global' | 'session'): Promise<void>
+  /** The model pick was answered: the prompts behind it go, or, when it was not `taken`, return to the composer. */
+  releasePrompts(taken: boolean): void
   /** Shows subagent `id` beside the chat, or in its timeline sheet. */
   openAgent(id: string): Promise<void>
   /** Opens the help sheet. */
   openHelp(): Promise<void>
-  /** Shows the session's PRs beside the chat in Tern's `prs` plugin, `pick` first; on GitHub without it. */
-  openPrs(pick?: PrRef): void
+  /** Opens `pick`, or the only linked PR, in Tern's viewer; without a pick and an only one, the list. */
+  openPrs(pick?: PrRef): Promise<void>
   /** Shows or hides the session sidebar. */
   toggleSidebar(): void
   /** Starts a new session, named `title` when given. */

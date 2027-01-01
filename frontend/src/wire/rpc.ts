@@ -79,7 +79,7 @@ export type ResultOf<M extends Method> = M extends keyof Adapted
 /** The client's request, the one part of GatewayClient these helpers use. */
 export type Requester = Pick<GatewayClient, 'request'>
 
-/** Sends `method` with `params` as they are, and trusts the answer as the contract's. `timeoutMs` overrides the client's default wait. */
+/** Sends `method` with `params` as they are, optionally overriding the client's default wait. */
 export function rpc<M extends Method>(gw: Requester, method: M, params: Params<M>, timeoutMs?: number): Promise<ResultOf<M>> {
   // boundary: the gateway's answer, typed by the generated contract (upstream tests it against the Python).
   const body = params as Record<string, unknown>

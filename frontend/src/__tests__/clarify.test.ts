@@ -1,7 +1,7 @@
 // The clarify tool end to end in this frontend: its sheet (the question, its context, the keys it
 // takes, its place among a shared call's cards) and its transcript card (folded to the question
 // and the answer, kept out of the turn's "Worked for" fold, and the working line while it waits).
-import type { ServerRequest } from '@hermes/shared/json-rpc-channel'
+import type { ServerRequest } from '../wire/requests.js'
 import type { NodeJson } from '@stencil-hq/tern'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -134,7 +134,7 @@ describe('a shared clarify card finds its place in the running call', () => {
       gw: stub({ request: vi.fn() }),
       life: { unhold: () => false },
       request: req => void requests.push(req),
-      sheets: { drop: () => undefined, dropByApproval: () => undefined, shows: () => false },
+      sheets: { drop: () => undefined, dropByApproval: () => [] },
       transcript: { lastCall: match => (running && match(running) ? running : undefined), notice: () => undefined }
     }
 

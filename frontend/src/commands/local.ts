@@ -6,13 +6,15 @@
 import type { ChatPorts } from '../app/ports.js'
 import { copyToClipboard } from '../clipboard.js'
 import { storedSessionId } from '../core/ids.js'
+import { parseModelArg } from '../hermes/mutate.js'
 import type { Entry } from '../model.js'
 import { type AgentsSheetHost, openAgents } from '../overlays/agents.js'
 import { type BackgroundHost, openBackground } from '../overlays/background.js'
+import { isExperiment, openExperiments } from '../overlays/experiments.js'
 import { type ChangesHost, openChanges } from '../overlays/changes.js'
 import { type EffortHost, openEffortPicker } from '../overlays/effort.js'
 import { type ModelsHost, openModelPicker, switchModel } from '../overlays/models.js'
-import { confirmOverlay } from '../overlays/prompts.js'
+import { openGuide, openPullList, type PullsHost } from '../overlays/pulls.js'
 import { openSessionPicker, type SessionsHost } from '../overlays/sessions.js'
 import { isThemeMode, openThemePicker, type ThemeHost } from '../overlays/theme.js'
 import { LEVELS } from '../session/effort.js'
@@ -29,6 +31,7 @@ export type CommandHost = Pick<
   ChatPorts,
   | 'agents'
   | 'attachClipboardImage'
+  | 'experiments'
   | 'attachImagePath'
   | 'busy'
   | 'control'
@@ -37,10 +40,10 @@ export type CommandHost = Pick<
   | 'open'
   | 'openHelp'
   | 'openPrs'
-  | 'prs'
   | 'quit'
   | 'resume'
   | 'setEffort'
+  | 'setExperiment'
   | 'setTheme'
   | 'theme'
   | 'toggleSidebar'
@@ -52,6 +55,7 @@ export type CommandHost = Pick<
   EffortHost &
   FastHost &
   ModelsHost &
+  PullsHost &
   RefusedHost &
   SessionsHost &
   ThemeHost
@@ -94,22 +98,11 @@ const COMMANDS: readonly LocalCommand[] = [
   {
     name: 'model',
     run: async (host, arg) => {
-      if (!arg) {
-        return openModelPicker(host)
+      if (!arg || arg.trim() === '--global') {
+        return openModelPicker(host, arg.trim() === '--global')
       }
 
-      const r = await switchModel(host, arg)
-
-      if (r.confirm_required) {
-        host.open(
-          confirmOverlay(host, {
-            confirm: 'Switch anyway',
-            detail: r.confirm_message || r.warning || '',
-            onConfirm: () => void switchModel(host, arg, true),
-            title: 'Switch to an expensive model?'
-          })
-        )
-      }
+      await switchModel(host, parseModelArg(arg))
     }
   },
   {
@@ -139,6 +132,26 @@ const COMMANDS: readonly LocalCommand[] = [
       }
 
       host.setTheme(arg)
+    }
+  },
+  {
+    help: 'Turn experimental features on or off: /experiments [home on|off]',
+    name: 'experiments',
+    run: (host, arg) => {
+      const [name = '', state = ''] = arg.trim().split(/\s+/)
+
+      if (!name) {
+        return openExperiments(host)
+      }
+
+      if (!isExperiment(name) || (state !== 'on' && state !== 'off')) {
+        host.transcript.notice('Usage: /experiments [home on|off]', 'warning')
+
+        return
+      }
+
+      host.setExperiment(name, state === 'on')
+      host.transcript.notice(`Experiment ${name} is ${state}.`)
     }
   },
   {
@@ -233,9 +246,14 @@ const COMMANDS: readonly LocalCommand[] = [
   },
   {
     aliases: ['pr', 'pulls'],
-    help: 'Pull requests Hermes linked, beside the chat in Tern\'s prs plugin (/prs 22 opens #22)',
+    help: 'List the pull requests of this chat (/prs 22 opens #22)',
     name: 'prs',
     run: (host, arg) => prsCommand(host, arg)
+  },
+  {
+    help: 'The review guide Hermes wrote for a pull request (/guide 22 for #22)',
+    name: 'guide',
+    run: (host, arg) => guideCommand(host, arg)
   },
   {
     // The gateway refuses its own /copy and /history (cli_only); Ink runs them on its transcript, as these do.
@@ -262,7 +280,7 @@ const COMMANDS: readonly LocalCommand[] = [
  */
 export { HIDDEN_COMMANDS } from './refused.js'
 
-/** `/prs`: the session's PRs beside the chat; `/prs 22` opens #22. */
+/** `/prs`: the list, even of one (the pill opens that one at once); `/prs 22` opens #22. */
 function prsCommand(host: CommandHost, arg: string) {
   const n = arg.trim().replace(/^#/, '')
   const pick = n ? host.prs.find(Number(n)) : undefined
@@ -271,7 +289,23 @@ function prsCommand(host: CommandHost, arg: string) {
     return host.transcript.notice(`No linked pull request #${n}.`, 'warning')
   }
 
-  host.openPrs(pick)
+  if (pick) {
+    return host.openPrs(pick)
+  }
+
+  openPullList(host)
+}
+
+/** `/guide`: the newest linked PR's review guide; `/guide 22` is #22's. */
+function guideCommand(host: CommandHost, arg: string) {
+  const n = arg.trim().replace(/^#/, '')
+  const ref = host.prs.entries().findLast(r => host.prs.guide(r) && (!n || r.number === Number(n)))
+
+  if (!ref) {
+    return host.transcript.notice(`No review guide${n ? ` for #${n}` : ' yet'}. Ask Hermes to guide you through a pull request.`, 'warning')
+  }
+
+  openGuide(host, ref)
 }
 
 /** `/copy [n]`: the last (or `n`th) answer to the clipboard. */

@@ -24,11 +24,22 @@ export const POLL_MS = 2000
  */
 export type SettleReason = 'all_resolved' | 'continued' | 'deadline' | 'interrupt' | 'stopped'
 
+/** One credential an MCP install collects from the user (`ConnectionTargetEnvField`). */
+export interface EnvField {
+  name: string
+  prompt: string
+  required: boolean
+  secret: boolean
+  default: string
+}
+
 /** One app the call asked the user to authorize. */
 export interface ConnectTarget {
   name: string
   /** `Google Drive`. */
   title: string
+  action?: string | undefined
+  update?: boolean | undefined
   alias?: string | undefined
   /** pending, initiated, connected, skipped, failed, expired, not_connected, superseded. */
   state: string
@@ -38,7 +49,9 @@ export interface ConnectTarget {
   kind?: string | undefined
   /** An MCP install's credentials with a default: sent back with Connect. */
   env?: Record<string, string> | undefined
-  /** An MCP install's required credentials with no default: this pane cannot ask for them. */
+  /** Full credential field descriptors for masked collection in an overlay sheet. */
+  envFields?: EnvField[] | undefined
+  /** Required credentials with no default value yet. */
   needs?: string[] | undefined
   /** What approving an MCP row runs or contacts (the gateway's scrubbed `launch` line): shown before Connect. */
   launch?: Launch | undefined
@@ -48,6 +61,7 @@ export interface ConnectTarget {
 export interface Launch {
   kind: 'remote' | 'stdio'
   target: string
+  previousTarget?: string | undefined
   cwd?: string | undefined
   /** The names of the variables it sets; never their values. */
   env?: string[] | undefined
@@ -90,15 +104,18 @@ export function parseTargets(targets: unknown[]): ConnectTarget[] {
     return name
       ? [
           {
+            action: text(r?.['action']),
             alias: text(r?.['alias']),
             detail: text(r?.['detail']),
             env: Object.keys(env).length ? env : undefined,
+            envFields: fields.length ? fields : undefined,
             kind: text(r?.['kind']),
             launch: launchOf(r?.['launch']),
             name,
             needs: needs.length ? needs : undefined,
             state: typeof r?.['state'] === 'string' ? r['state'] : 'pending',
             title: appTitle(name),
+            update: r?.['update'] === true ? true : undefined,
             url: text(r?.['connect_url'])
           }
         ]
@@ -118,18 +135,28 @@ function launchOf(raw: unknown): Launch | undefined {
 
   const env = Array.isArray(r?.['env']) ? r['env'].filter((k): k is string => typeof k === 'string' && k !== '') : []
 
-  return { cwd: text(r?.['cwd']), env: env.length ? env : undefined, kind, target }
+  return { cwd: text(r?.['cwd']), env: env.length ? env : undefined, kind, previousTarget: text(r?.['previous_target']), target }
 }
 
 /** A non-empty string, else undefined. */
 const text = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
 
 /** One credential an MCP install asks for (`ConnectionTargetEnvField`). */
-function envField(raw: unknown): { name: string; required: boolean; default: string }[] {
+function envField(raw: unknown): EnvField[] {
   const r = record(raw)
   const name = text(r?.['name'])
 
-  return name ? [{ default: typeof r?.['default'] === 'string' ? r['default'] : '', name, required: r?.['required'] === true }] : []
+  return name
+    ? [
+        {
+          default: typeof r?.['default'] === 'string' ? r['default'] : '',
+          name,
+          prompt: text(r?.['prompt']) ?? name,
+          required: r?.['required'] === true,
+          secret: r?.['secret'] !== false
+        }
+      ]
+    : []
 }
 
 /** A target still waiting on the user (a link to open, or a link already opened). */

@@ -2,7 +2,9 @@
 // role `omp.session` (so Tern's chat styles apply) with this frontend's stylesheet (view/styles.ts,
 // which the pane hands in), and the caret sent only when it moves.
 
-import type { Palette, Renderable, RevealAt, ScrollTo, Session, Surface } from '@stencil-hq/tern'
+import type { Renderable, RevealAt, ScrollTo, Session, Surface } from '@stencil-hq/tern'
+
+import { installFastReconcile } from './fastReconcile.js'
 
 /** The composer's node id (dock → composer): the completion list sits above it. */
 export const COMPOSER_ID = 'dock.composer'
@@ -17,6 +19,7 @@ export class SurfaceHost {
 
   /** Opens the surface on `tern`, titled `title` (the tab's name until a program sets one), wearing `styles`. */
   constructor(tern: Session, title: string, styles: string) {
+    installFastReconcile()
     this.#surface = tern.open({ id: 'hermes', mode: 'inline', role: 'omp.session', title })
     this.#surface.stylesheet('hermes-tern', styles)
   }
@@ -30,8 +33,8 @@ export class SurfaceHost {
     this.#surface.render(view)
   }
 
-  palette(palette: Palette) {
-    this.#surface.palette(palette)
+  stylesheet(name: string, css: string | null) {
+    this.#surface.stylesheet(name, css)
   }
 
   /** Gives the caret to `id` (or to none) now, sent even when it is already there. */
@@ -53,5 +56,10 @@ export class SurfaceHost {
 
   scroll(id: string, to: ScrollTo) {
     this.#surface.scroll(id, to)
+  }
+
+  /** Hints that a completed subtree is unlikely to change soon so Tern can flatten it. */
+  settle(id: string) {
+    this.#surface.settle(id)
   }
 }

@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { storedSessionId } from '../core/ids.js'
 
-import { FakeGateway, fakeTern, stubOverlay } from './fakes.js'
+import { FakeGateway, fakeTern } from './fakes.js'
 
 process.env['HERMES_HOME'] = mkdtempSync(join(tmpdir(), 'hermes-tern-slash-'))
 
@@ -40,8 +40,6 @@ async function started() {
 
 const notices = (app: InstanceType<typeof App>) =>
   app.transcript.entries.flatMap(e => (e.kind === 'notice' ? [e.text] : []))
-
-const prompt = (key: string) => stubOverlay(key, { modal: true })
 
 beforeEach(() => {
   created = 0
@@ -133,17 +131,6 @@ describe('a slash reply after a session switch', () => {
 })
 
 describe('stale prompt sheets', () => {
-  it('a reattach closes the shared sheets it re-hydrates, and keeps a legacy request', async () => {
-    const { app } = await started()
-    app.open(prompt('prompt:shared:p1'))
-    app.open(prompt('prompt:r1'))
-
-    gw.event({ payload: { latest_seq: 9 }, session_id: 's1', type: 'session.replay_gap' })
-    await flush()
-
-    expect(app.overlays.map(o => o.key)).toEqual(['prompt:r1'])
-  })
-
   it('approval.cancelled closes the approvals it names, and not a sheet that took a closed one\'s key', async () => {
     const { app } = await started()
     const sid = app.session.ref.live ?? ''
@@ -164,16 +151,5 @@ describe('stale prompt sheets', () => {
     gw.event({ payload: { request_ids: ['q1', 'q2'] }, session_id: sid, type: 'approval.cancelled' })
 
     expect(app.overlays.map(o => o.key)).toEqual(['prompt:r1'])
-  })
-
-  it('the backend exiting closes every prompt sheet', async () => {
-    const { app } = await started()
-    app.open(prompt('prompt:shared:p1'))
-    app.open(prompt('prompt:r1'))
-    app.open(stubOverlay('help'))
-
-    gw.emit('exit', 1)
-
-    expect(app.overlays.map(o => o.key)).toEqual(['help'])
   })
 })

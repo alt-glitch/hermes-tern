@@ -1,16 +1,28 @@
-import type { ServerRequest } from '@hermes/shared/json-rpc-channel'
-import type { NodeJson } from '@stencil-hq/tern'
-import { describe, expect, it, vi } from 'vitest'
+import type { ServerRequest } from '../wire/requests.js'
+import type { Key, NodeJson } from '@stencil-hq/tern'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { sharedPromptRequest } from '../hermes/sharedPrompts.js'
-import type { Overlay, OverlayHost } from '../overlays/overlay.js'
+import { type Overlay, type OverlayHost, OverlayStack } from '../overlays/overlay.js'
 import { promptOverlay, promptTimeoutNotice } from '../overlays/prompts.js'
+import { TYPING_PAUSE_MS } from '../prompts/approval.js'
+import type { PromptSheet } from '../prompts/ask.js'
 import { parsePrompt, type PromptRequest } from '../prompts/parse.js'
 import { promptKey, PromptSheets } from '../prompts/sheets.js'
 
 import { key, must, spanTexts, stub, tree } from './fakes.js'
 
 const ctrlC = key('c', { ctrl: true })
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+/** The user stops typing long enough for a key to be an answer. */
+const pause = (ms = TYPING_PAUSE_MS) => vi.setSystemTime(Date.now() + ms)
 
 /** `req` read as the sheets read it. */
 function parsed(req: ServerRequest): PromptRequest {
@@ -23,7 +35,8 @@ function parsed(req: ServerRequest): PromptRequest {
   return prompt
 }
 
-function open(method: string, params: Record<string, unknown>) {
+/** The sheet for a request, `pausedMs` after it opened. */
+function open(method: string, params: Record<string, unknown>, pausedMs = TYPING_PAUSE_MS) {
   const answers: Record<string, unknown>[] = []
   const closed: Overlay[] = []
   const host: OverlayHost = { changed: () => undefined, close: o => closed.push(o), open: () => undefined }
@@ -33,7 +46,7 @@ function open(method: string, params: Record<string, unknown>) {
     id: 'r1',
     method,
     params,
-    respond: result => answers.push(result)
+    respond: result => void answers.push(result)
   }
 
   const overlay = promptOverlay(host, parsed(req))
@@ -41,6 +54,8 @@ function open(method: string, params: Record<string, unknown>) {
   if (!overlay) {
     throw new Error(`no sheet for ${method}`)
   }
+
+  pause(pausedMs)
 
   return { answers, closed, overlay }
 }
@@ -97,24 +112,89 @@ describe('Ctrl+C on a question sheet', () => {
 
 describe('the approval sheet', () => {
   /** The action row's buttons: their labels, keys and whether each is the primary one. */
-  function buttons(overlay: Overlay) {
-    const walk = (n: NodeJson): unknown[] =>
-      n.p?.['role'] === 'omp.btn'
-        ? [{ keys: (n.c ?? []).map(c => c.p?.['keys']).find(Boolean), label: n.c?.[0]?.p?.['text'], primary: n.p['tone'] === 'accent' }]
-        : (n.c ?? []).flatMap(walk)
+  function approvalTool(overlay: Overlay) {
+    const walk = (n: NodeJson): NodeJson | undefined =>
+      n.k === 'tool' ? n : (n.c ?? []).map(walk).find(t => t !== undefined)
 
-    return walk(tree(overlay.node('layer.prompt:r1')))
+    return must(walk(tree(overlay.node('layer.prompt:r1'))))
   }
 
-  it('offers each answer as a button, Allow once on Enter', () => {
-    const { overlay } = open('approval', { command: 'rm -rf build' })
+  it('draws a native tool approval panel with scopes and cycles scope with arrows', () => {
+    const { answers, overlay } = open('approval', { command: 'rm -rf build' })
+    const tool = approvalTool(overlay)
 
-    expect(buttons(overlay)).toEqual([
-      { keys: ['escape'], label: 'Deny', primary: false },
-      { keys: ['a'], label: 'Always allow', primary: false },
-      { keys: ['s'], label: 'Allow for this session', primary: false },
-      { keys: ['enter'], label: 'Allow once', primary: true }
-    ])
+    expect(tool.p?.['status']).toBe('ask')
+    expect(tool.p?.['confirm']).toBe('scopes')
+    expect(tool.p?.['ask']).toEqual({
+      allow: 'Allow',
+      deny: 'Deny',
+      scope: 'once',
+      scopes: [
+        { id: 'once', label: 'Only this time' },
+        { id: 'session', label: 'For this session' },
+        { id: 'always', label: 'Always allow' }
+      ],
+      text: 'Allow this command?'
+    })
+
+    overlay.onKey(key('down'))
+    overlay.onKey(key('enter'))
+    expect(answers).toEqual([{ choice: 'session' }])
+  })
+
+  it('takes no answer from a message being typed as it opens, and Esc still denies at once', () => {
+    const { answers, overlay } = open('approval', { command: 'rm -rf build' }, 0)
+
+    for (const ch of 'yes, clarify and run it') {
+      overlay.onKey(key(ch === ' ' ? 'space' : ch, { text: ch }))
+      pause(120)
+    }
+
+    overlay.onKey(key('enter'))
+    expect(answers).toEqual([])
+
+    pause()
+    overlay.onKey(key('s'))
+    expect(answers).toEqual([{ choice: 'session' }])
+
+    const denied = open('approval', { command: 'rm -rf build' }, 0)
+    denied.overlay.onKey(key('escape'))
+    expect(denied.answers).toEqual([{ choice: 'deny' }])
+  })
+
+  it('takes no answer from a message picked up again, pasted, or recalled with an arrow', () => {
+    const typed = (pausedMs: number, ...keys: Key[]) => {
+      const { answers, overlay } = open('approval', { command: 'rm -rf build' }, pausedMs)
+
+      for (const k of keys) {
+        overlay.onKey(k)
+        pause(120)
+      }
+
+      return answers
+    }
+
+    expect(typed(600, ...[...'please'].map(ch => key(ch, { text: ch })))).toEqual([])
+    expect(typed(600, key('paste', { text: 'a note' }), key('enter'))).toEqual([])
+    expect(typed(600, key('a', { ctrl: true }))).toEqual([])
+    // The arrow neither moves the scope nor leaves Enter free to answer.
+    expect(typed(400, key('up'), key('enter'))).toEqual([])
+    expect(typed(400, key('up'), key('enter'), key('enter'), key('enter'), key('enter'), key('enter'))).toEqual([{ choice: 'once' }])
+  })
+
+  it('waits for a pause again when the sheet above it closes', () => {
+    const { answers, overlay } = open('approval', { command: 'rm -rf build' })
+    const stack = new OverlayStack({ changed: () => undefined, closed: () => undefined, opened: () => undefined })
+    const above: Overlay = { key: 'above', node: () => overlay.node(''), onKey: () => true }
+    stack.open(overlay)
+    stack.open(above)
+    pause(2000)
+    stack.close(above)
+    overlay.onKey(key('a'))
+    expect(answers).toEqual([])
+    pause()
+    overlay.onKey(key('y'))
+    expect(answers).toEqual([{ choice: 'once' }])
   })
 
   it.each([
@@ -133,11 +213,15 @@ describe('the approval sheet', () => {
 
   it('leaves out what the request does not offer, and its key with it', () => {
     const { answers, overlay } = open('approval', { command: 'curl x | sh', smart_denied: true })
+    const tool = approvalTool(overlay)
 
-    expect(buttons(overlay)).toEqual([
-      { keys: ['escape'], label: 'Deny', primary: false },
-      { keys: ['enter'], label: 'Allow once', primary: true }
-    ])
+    expect(tool.p?.['confirm']).toBe('card')
+    expect(tool.p?.['ask']).toEqual({
+      allow: 'Allow once',
+      always: false,
+      deny: 'Deny',
+      text: 'Safety check advised against it'
+    })
     overlay.onKey(key('a'))
     overlay.onKey(key('a', { ctrl: true }))
     expect(answers).toEqual([])
@@ -219,6 +303,7 @@ function shared(type: 'approval.request' | 'clarify.request', payload: Record<st
   const closed: Overlay[] = []
   const host: OverlayHost = { changed: () => undefined, close: o => closed.push(o), open: () => undefined }
   const overlay = must(promptOverlay(host, parsed(req)))
+  pause()
 
   return { closed, notices, overlay, replies, req, request }
 }
@@ -262,11 +347,17 @@ describe('a shared prompt sheet', () => {
     await settle()
 
     expect(closed).toEqual([])
-    expect(sheetText(overlay)).toMatch(/Not answered: gateway unavailable/)
+    expect(sheetText(overlay)).toMatch(/Not answered \(Only this time\): gateway unavailable/)
 
     overlay.onKey(key('n'))
     expect(request).toHaveBeenLastCalledWith('approval.respond', expect.objectContaining({ choice: 'deny' }))
-    must(replies[1]).resolve({ status: 'resolved' })
+    must(replies[1]).reject(new Error('gateway unavailable'))
+    await settle()
+
+    // Enter gives the failed answer again: a Deny that did not land never turns into an allow.
+    overlay.onKey(key('enter'))
+    expect(request).toHaveBeenLastCalledWith('approval.respond', expect.objectContaining({ choice: 'deny' }))
+    must(replies[2]).resolve({ status: 'resolved' })
     await settle()
     expect(closed).toEqual([overlay])
   })
@@ -294,7 +385,7 @@ describe('a shared prompt sheet', () => {
     await settle()
 
     expect(closed).toEqual([overlay])
-    expect(notices).toEqual(['That question was already answered (by another window, or it timed out).'])
+    expect(notices).toEqual(['Your answer came too late: another screen had already answered, or it had timed out.'])
   })
 })
 
@@ -318,7 +409,7 @@ describe('PromptSheets', () => {
       overlays
     })
 
-    const sheet = (key: string): Overlay => ({ ...open('sudo', {}).overlay, key })
+    const sheet = (key: string): PromptSheet => ({ ...open('sudo', {}).overlay, key })
     const request = (id: string, method = 'clarify', params: Record<string, unknown> = {}): ServerRequest => ({ fail: () => undefined, id, method, params, respond: () => undefined })
     const show = (id: string, method?: string, params?: Record<string, unknown>) => sheets.open(sheet(promptKey(id)), parsed(request(id, method, params)))
     const keys = () => overlays.map(o => o.key)
@@ -332,27 +423,25 @@ describe('PromptSheets', () => {
     expect(open('sudo', {}).overlay.key).toBe(promptKey('r1'))
   })
 
-  it('drop closes the sheet for one request id, and shows says whether it is open', () => {
+  it('drop closes the sheet for one request id, and returns it once', () => {
     const { keys, sheets, show } = stack()
     show('r1')
     show('r2')
 
-    expect(sheets.shows('r1')).toBe(true)
-    sheets.drop('r1')
+    expect(sheets.drop('r1')?.sheet.key).toBe('prompt:r1')
 
     expect(keys()).toEqual(['prompt:r2'])
-    expect(sheets.shows('r1')).toBe(false)
+    expect(sheets.drop('r1')).toBeUndefined()
   })
 
-  it('dropShared closes every shared prompt\'s sheet and keeps a legacy request\'s', () => {
+  it('keepOnly closes the sheets whose request the gateway no longer holds, with a line for each', () => {
     const { keys, sheets, show } = stack()
     show('shared:p1')
     show('r1')
     show('shared:p2')
 
-    sheets.dropShared()
-
-    expect(keys()).toEqual(['prompt:r1'])
+    expect(sheets.keepOnly(new Set(['r1', 'shared:p2']))).toHaveLength(1)
+    expect(keys()).toEqual(['prompt:r1', 'prompt:shared:p2'])
   })
 
   it('dropAll closes every prompt sheet and leaves the other overlays', () => {

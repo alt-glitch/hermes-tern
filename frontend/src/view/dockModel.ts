@@ -6,9 +6,11 @@ import type { Usage } from '@hermes/shared/gateway-events'
 import type { SessionInfo } from '@hermes/shared/gateway-types'
 
 import type { Agents } from '../agents/store.js'
+import type { PendingModel } from '../app/ports.js'
 import { type Hud, type Pill, pills, todos } from '../chrome/hud.js'
 import type { NoticeStrip } from '../chrome/notices.js'
 import type { Reconnect } from '../chrome/reconnect.js'
+import type { TrayState } from '../chrome/tray.js'
 import type { SessionIds } from '../core/ids.js'
 import type { Attachments } from '../draft/attachments.js'
 import type { Composer } from '../draft/composer.js'
@@ -33,7 +35,7 @@ export const PLACEHOLDER = 'Ask Hermes — / commands · @ files'
 
 /** What the dock reads, each part a narrow view of the store that owns it. */
 export interface DockSources {
-  readonly session: { readonly ref: Pick<SessionIds, 'live'>; readonly info: SessionInfo | null; readonly usage: Usage | null }
+  readonly session: { readonly pendingModel?: PendingModel; readonly ref: Pick<SessionIds, 'live'>; readonly info: SessionInfo | null; readonly usage: Usage | null }
   readonly activity: Pick<Activity, 'busy' | 'compacting'>
   readonly composer: Composer
   readonly completion: Pick<Completion, 'ghost'>
@@ -42,14 +44,17 @@ export interface DockSources {
   readonly attachments: Pick<Attachments, 'chips'>
   readonly automation: Pick<Automation, 'goal' | 'loop' | 'loopSnapshot'>
   readonly reconnect: Pick<Reconnect, 'redial'>
-  readonly hud: Pick<Hud, 'focused' | 'todosOpen'>
+  readonly hud: Pick<Hud, 'focused' | 'queueStart' | 'todosOpen'>
   readonly transcript: Pick<Transcript, 'currentTodos'>
-  readonly agents: Pick<Agents, 'running'>
+  readonly agents: Pick<Agents, 'all' | 'running'> | Pick<Agents, 'running'>
   readonly processes: Pick<Processes, 'recent'>
   readonly prs: Pick<LinkedPrs, 'entries'>
   readonly notices: Pick<NoticeStrip, 'current'>
   readonly title: Pick<SessionTitle, 'text'>
   readonly queue: Pick<PromptQueue, 'rows'>
+  /** Native Tern `omp.tray` state and feature check, when the terminal supports `tray`. */
+  readonly tray?: Pick<TrayState, 'isDismissed' | 'peek'> | undefined
+  readonly trayEnabled?: (() => boolean) | undefined
 }
 
 /** What the pills are counted from. */
@@ -62,21 +67,30 @@ export function isModal(overlays: readonly Pick<Overlay, 'modal'>[]): boolean {
   return overlays.at(-1)?.modal === true
 }
 
+/** Per-frame values shared between `shownPills` and `dockModel` so a frame scans the transcript once. */
+export interface FrameReads {
+  readonly runningAgents?: ReturnType<DockSources['agents']['running']>
+  readonly currentTodos?: ReturnType<DockSources['transcript']['currentTodos']>
+}
+
 /** The agent's todo list while it matters: a turn runs, or something on it is still open. */
-export function shownTodos(src: Pick<DockSources, 'activity' | 'transcript'>): Todo[] | undefined {
-  return todos(src.transcript.currentTodos(), Boolean(src.activity.busy))
+export function shownTodos(src: Pick<DockSources, 'activity' | 'transcript'>, cached?: FrameReads): Todo[] | undefined {
+  return todos(cached && 'currentTodos' in cached ? cached.currentTodos : src.transcript.currentTodos(), Boolean(src.activity.busy))
 }
 
 /** The pills above the composer at `now`, left to right: what the pill keys move over. */
-export function shownPills(src: PillReads, now: number): Pill[] {
+export function shownPills(src: PillReads & Pick<DockSources, 'trayEnabled'>, now: number, cached?: FrameReads): Pill[] {
+  const agents = cached?.runningAgents ?? src.agents.running()
+  const useTray = src.trayEnabled?.() === true
+
   return pills({
-    agents: src.agents.running().length,
+    agents: useTray ? 0 : agents.length,
     busy: Boolean(src.activity.busy),
     goal: Boolean(src.automation.goal),
     loop: Boolean(src.automation.loop(now)),
     prs: src.prs.entries().length,
-    shells: src.processes.recent(now).length,
-    todos: shownTodos(src)
+    shells: useTray ? 0 : src.processes.recent(now).length,
+    todos: shownTodos(src, cached)
   })
 }
 
@@ -103,15 +117,18 @@ export function dockActivity(a: DockSources['activity'], agents: readonly { read
 }
 
 /** The dock at `now`, from what the stores hold. */
-export function dockModel(src: DockSources, now: number): DockContext {
-  const { info, usage } = src.session
+export function dockModel(src: DockSources, now: number, cached?: FrameReads): DockContext {
+  const { info, pendingModel, usage } = src.session
   const modal = isModal(src.overlays)
   const used = usage?.context_used ?? 0
   const max = usage?.context_max ?? 0
-  const list = shownTodos(src)
+  const list = shownTodos(src, cached)
+  const running = cached?.runningAgents ?? src.agents.running()
+  const recentProcesses = src.processes.recent(now)
+  const tray = trayOf(src, running, recentProcesses, now)
 
   return {
-    activity: dockActivity(src.activity, src.agents.running().filter(a => !a.depth)),
+    activity: dockActivity(src.activity, running.filter(a => !a.depth)),
     composer: {
       attachments: src.attachments.chips(),
       draft: src.composer,
@@ -121,20 +138,20 @@ export function dockModel(src: DockSources, now: number): DockContext {
     },
     now,
     pills: {
-      agents: src.agents.running().length,
+      agents: running.length,
       automation: { goal: src.automation.goal, loop: src.automation.loop(now), loopOwner: src.automation.loopSnapshot },
       focused: modal ? undefined : src.hud.focused,
       prs: prsPill(src.prs.entries()),
       reconnecting: src.reconnect.redial,
-      shells: shellsOf(src.processes, now),
+      shells: shellsOf(recentProcesses),
       todos: list ? { list, open: src.hud.todosOpen } : undefined
     },
-    queue: { canSteer: src.activity.busy !== null, rows: src.queue.rows() },
+    queue: { canSteer: src.activity.busy !== null, rows: src.queue.rows(), start: src.hud.queueStart },
     route: {
       effort: info?.reasoning_effort ?? '',
       effortWire: info?.reasoning_effort_wire || undefined,
       fast: fastTier(info),
-      model: info?.model ?? '',
+      model: pendingModel ? `${pendingModel.name} · pending` : (info?.model ?? ''),
       reasons: capsOf(info)?.reasoning
     },
     status: {
@@ -149,13 +166,50 @@ export function dockModel(src: DockSources, now: number): DockContext {
       },
       title: src.title.text || undefined,
       tokens: typeof usage?.total === 'number' ? usage.total : undefined
-    }
+    },
+    ...(tray ? { tray } : {})
   }
 }
 
+const AGENT_RETAIN_MS = 60_000
+
+/** Builds the native `omp.tray` model when Tern advertises `tray` and there are live/recent items. */
+function trayOf(
+  src: DockSources,
+  runningAgents: ReturnType<DockSources['agents']['running']>,
+  recentProcesses: ReturnType<DockSources['processes']['recent']>,
+  now: number
+): DockContext['tray'] {
+  if (!src.trayEnabled?.()) {
+    return undefined
+  }
+
+  const allAgents = 'all' in src.agents ? src.agents.all() : runningAgents
+  const agents = allAgents.filter(a => {
+    if (src.tray?.isDismissed(`agent:${a.id}`)) {
+      return false
+    }
+
+    if (a.status === 'running' || a.status === 'queued') {
+      return true
+    }
+
+    const endedAt = a.startedAt + (a.duration ?? 0)
+
+    return now - endedAt <= AGENT_RETAIN_MS
+  })
+
+  const processes = recentProcesses.filter(p => !src.tray?.isDismissed(`job:${p.id}`))
+
+  if (!agents.length && !processes.length) {
+    return undefined
+  }
+
+  return { agents, now, peek: src.tray?.peek, processes }
+}
+
 /** The shells pill: the running processes (with their charts) and those that exited lately. */
-function shellsOf(processes: DockSources['processes'], now: number): ShellsPill {
-  const recent = processes.recent(now)
+function shellsOf(recent: ReturnType<DockSources['processes']['recent']>): ShellsPill {
   const exited = recent.filter(p => !isRunning(p))
 
   return {

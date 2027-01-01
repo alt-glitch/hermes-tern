@@ -44,8 +44,8 @@ the user's prompt, so one home covers every flow:
                    the auxiliary model wrote for it in lab/chartbench.ts): real charts in the lab
     "ternenv"   -> (at the start) prints the TERN_* variables from a command, a background command and a Python cell's command
     "pr [URL…]" -> (at the start) links the PR URLs given, else a real public PR (link_pull_request)
-    "guide"     -> (at the start) a three-stop review guide for NousResearch/hermes-agent#153155
-                   (write_review_guide): the pane opens it on the prs plugin's Guide tab
+    "guide [URL]" -> (at the start) a three-stop review guide for the PR URL given, else
+                   NousResearch/hermes-agent#153155 (write_review_guide): the pane opens its sheet
     "sublink [URL]" -> (at the start) one subagent that links the PR URL given, else a real public PR:
                    the parent's transcript gets no link result, so its pane learns of the link
                    from the plugin's event alone
@@ -353,7 +353,8 @@ def _calls(prompt: str, target: Path) -> list[dict] | None:
         url = re.search(PR_URL, prompt)
         return [_call("delegate_task", {"goal": SUBLINK_GOAL + (url.group(0) if url else DEFAULT_PR)})]
     if words.lstrip().startswith("guide"):
-        return [_call("tool_call", {"name": "write_review_guide", "arguments": GUIDE}, "call-guide")]
+        url = re.search(PR_URL, prompt)
+        return [_call("tool_call", {"name": "write_review_guide", "arguments": {**GUIDE, "url": url.group(0)} if url else GUIDE}, "call-guide")]
     if words.lstrip().startswith("pr"):
         # A real public PR, linked the way an agent links one it opened (through the tool_call bridge
         # in case Tool Search defers the plugin's tools).

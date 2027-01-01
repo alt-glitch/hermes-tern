@@ -4,6 +4,7 @@
 // calls back; each closure here reads what it calls when it runs, never while the stores are made.
 
 import type { GatewayClient } from '@hermes/shared/gateway-client'
+import { dismissPromptSuggestion, offeredPromptSuggestion } from '@hermes/shared/prompt-suggestion'
 
 import { Agents } from '../agents/store.js'
 import { Hud } from '../chrome/hud.js'
@@ -11,16 +12,21 @@ import { NoticeStrip } from '../chrome/notices.js'
 import { Reconnect } from '../chrome/reconnect.js'
 import { Sidebar } from '../chrome/sidebar.js'
 import { Theme } from '../chrome/theme.js'
+import { TrayState } from '../chrome/tray.js'
 import { dispatched } from '../commands/slash.js'
 import type { LaunchEnv } from '../config/env.js'
 import { ConnectWatcher } from '../connections/watcher.js'
 import { Disposables } from '../core/disposables.js'
+import type { StoredSessionId } from '../core/ids.js'
 import { Attachments } from '../draft/attachments.js'
 import { Composer } from '../draft/composer.js'
 import type { Presses } from '../draft/keys.js'
 import type { Warned } from '../gateway/handlers/chrome.js'
+import { isFresh } from '../home/model.js'
+import { HomeStore } from '../home/store.js'
+import { homeActions, homeView } from '../home/wire.js'
 import { Media } from '../media.js'
-import type { BackgroundProcess, Subagent } from '../model.js'
+import type { BackgroundProcess, NoticeEntry, Subagent } from '../model.js'
 import { Completion } from '../overlays/completion.js'
 import { OverlayStack } from '../overlays/overlay.js'
 import { Cron } from '../processes/cron.js'
@@ -30,9 +36,9 @@ import { Viewer } from '../hermes/viewer.js'
 import { gatewayAuthor } from '../processes/widgets/author.js'
 import { chartMemory } from '../processes/widgets/memory.js'
 import { PromptSheets } from '../prompts/sheets.js'
+import { runGh } from '../prs/github.js'
 import { LinkedPrs } from '../prs/linked.js'
 import { linkedPullRequests, LINKS_CHANGED } from '../prs/links.js'
-import { prList, writePrList } from '../prs/listFile.js'
 import { openUrl } from '../prs/open.js'
 import { adoptSteps } from '../session/adopt.js'
 import { Automation } from '../session/automation.js'
@@ -47,7 +53,7 @@ import type { SurfaceHost } from '../surface/host.js'
 import { Transcript } from '../transcript/store.js'
 import { Activity } from '../turn/activity.js'
 import { PromptQueue } from '../turn/queue.js'
-import { canDrain, canSwitch, PromptRouter } from '../turn/router.js'
+import { canGo, canSwitch, joins, PromptRouter } from '../turn/router.js'
 import { agentFinishedLine, processExitedLine } from '../view/backgroundLines.js'
 import type { WelcomeContext } from '../view/welcome.js'
 
@@ -77,11 +83,21 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
   const changed = () => chat.changed()
   const saved = settings.load()
   const jobCharts = saved.jobCharts !== false
+  /** What is turned on in /experiments; each is off until the user turns it on. */
+  const experiments = { home: saved.home === true }
   /** The open session: its ids, info, usage and busy-input mode; every write renders. */
   const session = new SessionState(changed)
   /** Tells the plugin which session this pane shows (hermes/viewer.ts). */
   const viewer = new Viewer(gw)
   const transcript = new Transcript()
+  /** The home briefing in the opening card (home/): the sessions it lists, its notes, layout and seen times. */
+  const home = new HomeStore({
+    changed,
+    current: () => [session.ref.live ?? '', session.ref.stored ?? ''],
+    enabled: () => experiments.home,
+    gw,
+    visible: () => isFresh(transcript.entries)
+  })
   /** The working line's busy state and the compaction phase: their one owner. */
   const activity = new Activity()
   /** What the subagent, process and automation stores read of the app: the shown runtime id on each use. */
@@ -121,13 +137,12 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
   const title = new SessionTitle(chat)
   /** The pills above the composer: the one holding the keys, and the todo panel's fold. */
   const hud = new Hud({ changed, open: pill => act().openPill(pill) })
-  /** The conversation's linked PRs, kept in the pane's list file for Tern's `prs` plugin (prs/listFile.ts). */
+  /** The conversation's linked PRs and their review guides. */
   const prs = new LinkedPrs({
-    changed: linked => {
-      writePrList(launch.pane, prList(session.ref.stored ?? '', session.info?.cwd || launch.cwd, linked))
-      changed()
-    },
-    guideWritten: ref => act().openPrs(ref, 'guide'),
+    changed,
+    cwd: () => session.info?.cwd || undefined,
+    gh: runGh,
+    guideWritten: ref => act().guideWritten(ref),
     links: sid => linkedPullRequests(gw, sid),
     sid: () => session.ref.live
   })
@@ -156,13 +171,23 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
   /** The prompt sheets the gateway's questions opened, and their approval-queue ids. */
   const sheets = new PromptSheets(chat)
   /** The connect cards the gateway opens, answered through it. */
-  const connect = new ConnectWatcher({ changed, gw, openUrl, sid: () => session.ref.live, transcript })
+  const connect = new ConnectWatcher({
+    changed,
+    closeOverlay: overlay => stack.close(overlay),
+    gw,
+    openOverlay: overlay => stack.open(overlay),
+    openUrl: url => void openUrl(url),
+    sid: () => session.ref.live,
+    transcript
+  })
   /** The gateway connection: down until the next gateway.ready, and its redial line. */
   const reconnect = new Reconnect(chat)
   /** The backend warnings shown already (stray output, the last status warning), so each stays one line. */
   const warned: Warned = { protocol: false, status: undefined }
   /** The gateway's keyed notices (credits, a slow start); the newest rides the status strip. */
   const notices = new NoticeStrip(chat)
+  /** Native Tern `omp.tray` peek and dismissal state. */
+  const tray = new TrayState(changed)
   /** The draft's images, those still uploading, and the launcher's startup image. */
   const attachments = new Attachments(
     {
@@ -180,12 +205,12 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
   /** The prompts waiting behind the turn: held here, and the shared gateway's queue for this session. */
   const queue: PromptQueue = new PromptQueue({
     busy: () => Boolean(activity.busy),
-    canDrain: () => canDrain(act().gates()),
+    canDrain: held => canGo(act().gates(), held),
+    joins: held => joins(act().gates(), held),
     changed,
-    expanded: (sid, prompt) => router.expanded(sid, prompt),
     gw,
     restore: prompt => act().restore(prompt),
-    send: prompt => router.send(prompt, { queued: true }),
+    send: held => router.go(held),
     ticket: () => session.ticket(),
     transcript
   })
@@ -245,7 +270,9 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
       ...shared,
       forgetStatusNote: () => {
         warned.status = undefined
+        tray.clear()
       },
+      home,
       imageLanded: call => act().imageLanded(call),
       markPane: id => {
         markPane(launch, id)
@@ -259,13 +286,37 @@ export function chatStores(chat: ChatPorts, { act, gw, launch, settings, surface
     })
   )
   /** Whose colors the surface wears, and the gateway's skin. */
-  const theme = new Theme({ palette: palette => surface().palette(palette), settings }, saved.theme ?? 'tern')
-  const completion = new Completion(chat, gw, () => session.ref.live)
+  const theme = new Theme({ settings, stylesheet: (name, css) => surface().stylesheet(name, css) }, saved.theme ?? 'tern')
+  const completion = new Completion(chat, gw, () => session.ref.live, {
+    dismiss: () => {
+      session.suggestion = dismissPromptSuggestion(session.suggestion)
+    },
+    offered: () => offeredPromptSuggestion(session.suggestion, {
+      blocked: !session.ref.live || life.switching || stack.items.at(-1)?.modal === true || Boolean(hud.focused),
+      busy: Boolean(activity.busy || activity.compacting || queue.count()),
+      hasDraft: Boolean(composer.text || attachments.any || composer.browsing)
+    })
+  })
   const welcome: WelcomeContext = { version: version && version !== 'unknown' ? `v${version}` : '' }
+  const homeWiring = { changed, composer, home, notice: (text: string, tone?: NoticeEntry['tone']) => chat.notice(text, tone), resume: (id: StoredSessionId) => chat.resume(id), submit: (text: string) => act().submit(text) }
+  /** The home as each frame draws it (app/frame.ts), with its controls bound once; none while its experiment is off. */
+  const drawHome = homeView(homeWiring, homeActions(homeWiring))
+  const homeAt = (now: number) => (experiments.home ? drawHome(now) : undefined)
+  /** Turns experiment `name` on or off now and keeps it for the next launch (/experiments). */
+  const setExperiment = (name: keyof typeof experiments, on: boolean) => {
+    experiments[name] = on
+    settings.save({ [name]: on })
+
+    if (on && isFresh(transcript.entries)) {
+      void home.refresh()
+    }
+
+    changed()
+  }
   /** The run status Tern shows on the pane and notifies about (OSC 7501), read after every frame. */
   const programStatus = new ProgramStatus()
 
-  return { ...shared, attachments, completion, cron, life, programStatus, router, stack, theme, viewer, warned, welcome }
+  return { ...shared, attachments, completion, cron, experiments, home, homeAt, life, setExperiment, programStatus, router, stack, theme, tray, viewer, warned, welcome }
 }
 
 /** Stops what the stores run on their own: every timer, the polls and the sidebar's reads. */
@@ -279,4 +330,5 @@ export function disposeStores(s: ChatStores) {
   s.processes.dispose()
   s.sidebar.dispose()
   s.cron.dispose()
+  s.home.dispose()
 }

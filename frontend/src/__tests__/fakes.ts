@@ -105,8 +105,9 @@ export function fakeTern({ cols = 80, draws = false, features = [] }: FakeTernOp
     ? {
         closed: false,
         focus: (id: string | null) => void focused.push(id),
-        palette: () => undefined,
         render: (tree: Renderable) => void (frame = tree),
+        reveal: () => undefined,
+        settle: () => undefined,
         stylesheet: () => undefined
       }
     : blank

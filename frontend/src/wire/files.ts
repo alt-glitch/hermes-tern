@@ -37,7 +37,8 @@ const settingsFile: z.ZodMiniType<Settings> = z.catch(
   z.object({
     theme: loose(z.enum(['tern', 'nous', 'skin'])),
     thoughts: loose(z.boolean()),
-    jobCharts: loose(z.boolean())
+    jobCharts: loose(z.boolean()),
+    home: loose(z.boolean())
   }),
   {}
 )

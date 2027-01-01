@@ -4,7 +4,7 @@
 // This turns such an event into the ServerRequest the prompt sheets already answer, so the same
 // sheet serves both wires. Its `respond` returns the RPC: the sheet closes once the answer lands
 // and stays open to retry when the gateway refuses it.
-import type { ServerRequest } from '@hermes/shared/json-rpc-channel'
+import type { ServerRequest } from '../wire/requests.js'
 import type { AnyGatewayEvent, CanonicalClarifyPrompt } from '@hermes/shared/gateway-types'
 
 import type { QuestionPlace } from '../prompts/parse.js'
@@ -16,8 +16,13 @@ export type SharedPromptEvent = Extract<AnyGatewayEvent, { type: 'approval.reque
 /** The request id a shared prompt's sheet carries: `prompt:<id>` is its overlay key. */
 export const sharedPromptId = (promptId: unknown) => `shared:${String(promptId)}`
 
+/** How many questions a clarify event asks at once: its batch's, or its one. */
+export const questionCount = (clarify: CanonicalClarifyPrompt | undefined) => (Array.isArray(clarify?.questions) ? clarify.questions.length : 1)
+
 /**
- * The ServerRequest a shared prompt's sheet answers. `place` is a clarify card's place among its
+ * The ServerRequest a shared prompt's sheet answers; null for an event with no ids to answer it by,
+ * or for several questions in one card: `clarify.respond` takes one answer, so all but the first
+ * would be lost. `place` is a clarify card's place among its
  * call's questions, which the event does not carry (the handler finds it from the call).
  */
 export function sharedPromptRequest(
@@ -28,6 +33,10 @@ export function sharedPromptRequest(
 ): ServerRequest | null {
   const kind = ev.type === 'approval.request' ? 'approval' : 'clarify'
   const shared = ev.payload
+
+  if (ev.type === 'clarify.request' && questionCount(ev.payload) > 1) {
+    return null
+  }
 
   if (!shared?.prompt_id || !ev.session_id || typeof shared.execution_generation !== 'number') {
     return null
@@ -44,7 +53,7 @@ export function sharedPromptRequest(
     answered ??= respond().then(
       r => {
         if (r && 'status' in r && r.status === 'already_resolved') {
-          onNotice('That question was already answered (by another window, or it timed out).')
+          onNotice('Your answer came too late: another screen had already answered, or it had timed out.')
         }
       },
       (error: unknown) => {
@@ -62,13 +71,21 @@ export function sharedPromptRequest(
     id: sharedPromptId(shared.prompt_id),
     method: kind,
     params: { ...shared, questions, session_id: ev.session_id, ...(place ? { place } : {}) },
-    respond: ({ answers, choice }) =>
+    respond: ({ answers, choice, include }) =>
       kind === 'approval'
-        ? send(() => rpc(gw, 'approval.respond', { choice: typeof choice === 'string' ? choice : 'deny', ...control }))
+        ? send(() => rpc(gw, 'approval.respond', { ...approvalAnswer(choice, include), ...control }))
         : send(() => rpc(gw, 'clarify.respond', { answer: firstAnswer(answers), ...control })),
     // Unanswered here: the prompt stays pending for another viewer or its own timeout.
     fail: () => undefined
   }
+}
+
+/**
+ * An approval's answer as approval.respond takes it: `include` names the jobs an allow keeps, and
+ * goes only when the sheet picked some, as the gateway refuses it on a card without jobs.
+ */
+function approvalAnswer(choice: unknown, include: unknown): { choice: string; include?: unknown[] } {
+  return { choice: typeof choice === 'string' ? choice : 'deny', ...(Array.isArray(include) ? { include } : {}) }
 }
 
 /** A clarify event's questions: its batch, else its one question; none when it asks nothing. */

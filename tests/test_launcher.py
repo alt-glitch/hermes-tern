@@ -100,7 +100,7 @@ def test_the_frontend_gets_one_launch_spec(launched, monkeypatch, tmp_path):
     monkeypatch.setenv("HERMES_TERN_LAUNCH", json.dumps({"resume": "stale"}))
     code, [(argv, env)] = launched(parse(["-q", "hi", "-m", "x", "-v"]))
     assert code == 0
-    assert argv == ["/bin/node", "--expose-gc", str(tmp_path / "dist" / "entry.js")]
+    assert argv == ["/bin/node", str(tmp_path / "dist" / "entry.js")]
     here = str(tmp_path)
     assert spec(env) == {
         # Hermes' hermes_command() and shell_client_env(), unchanged.

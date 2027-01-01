@@ -328,7 +328,7 @@ def run(args: argparse.Namespace) -> None:
         os.close(fd)
         env = frontend_env(launch_spec(args, resume, restored, launch_cwd, hermes, session_file))
         try:
-            code = subprocess.call([node, "--expose-gc", str(bundle)], env=env)
+            code = subprocess.call([node, str(bundle)], env=env)
         except KeyboardInterrupt:
             code = 130
         shown = _shown_session(session_file) or resume

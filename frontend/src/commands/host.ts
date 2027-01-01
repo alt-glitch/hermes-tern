@@ -23,7 +23,7 @@ export interface SessionHostCx {
   readonly state: Pick<SessionState, 'ref' | 'ticket' | 'usage'>
   readonly activity: Pick<Activity, 'busy'>
   readonly queue: Pick<PromptQueue, 'count'>
-  readonly router: Pick<PromptRouter, 'behind' | 'send'>
+  readonly router: Pick<PromptRouter, 'route' | 'send'>
   readonly life: Pick<SessionLifecycle, 'reload' | 'resume'>
   readonly transcript: Pick<Transcript, 'notice' | 'panel' | 'steer'> & { readonly compactions: Pick<Compactions, 'compacted' | 'compacting' | 'uncompact'> }
   changed(): void
@@ -45,7 +45,7 @@ export function sessionHost(cx: SessionHostCx): SessionHost {
       return cx.activity.busy !== null
     },
     // A steer that fell back to the queue: steering carries no images.
-    enqueue: text => cx.router.behind({ images: [], kind: 'app', text }),
+    enqueue: text => cx.router.route({ images: [], kind: 'app', text }, 'queue'),
     gw: cx.gw,
     notice: (text, tone) => {
       cx.transcript.notice(text, tone)

@@ -7,6 +7,8 @@
 
 import type { AnyGatewayEvent, AnyGatewayEventName } from '@hermes/shared/gateway-types'
 
+import { modelAnswer } from '../wire/schemas.js'
+
 import { IGNORED } from './coverage.js'
 import { agentHandlers, type AgentsCx } from './handlers/agents.js'
 import { chromeHandlers, type ChromeCx } from './handlers/chrome.js'
@@ -64,6 +66,17 @@ export function dispatcher(cx: EventCx, unknown: (type: string) => void = () => 
     // Another session's traffic (one being closed, or left by a switch) never reaches this pane;
     // with none shown, it waits for the switch in flight, which hands it back here once it settled.
     if (cx.life.routeEvent(ev) !== 'show') {
+      return 'quiet'
+    }
+
+    // A model pick's outcome: an event the generated contract does not declare.
+    if (String(ev.type) === 'session.updated') {
+      const { data } = modelAnswer.safeParse(ev.payload)
+
+      if (data?.operation === 'model') {
+        cx.modelUpdated(data)
+      }
+
       return 'quiet'
     }
 

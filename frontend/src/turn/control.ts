@@ -3,14 +3,12 @@
 // the /steer and /stop commands all go through here.
 
 import { errorText } from '../core/errors.js'
-import { currentGeneration } from '../hermes/mutate.js'
+import { withGeneration } from '../hermes/mutate.js'
 import { type Requester, rpc } from '../wire/rpc.js'
 
 /** Interrupts session `sid`'s active turn, fenced by its execution generation. */
 export async function interruptTurn(gw: Requester, sid: string) {
-  const execution_generation = await currentGeneration(gw, sid)
-
-  await rpc(gw, 'session.interrupt', { session_id: sid, execution_generation })
+  await withGeneration(gw, sid, execution_generation => rpc(gw, 'session.interrupt', { session_id: sid, execution_generation }))
 }
 
 /** Why a steer did not land; the text is for the user. */
@@ -19,8 +17,9 @@ export type SteerOutcome = { ok: true } | { ok: false; error?: string }
 /** Injects `text` into session `sid`'s running turn. `ok` means the agent takes it after its current step. */
 export async function steerTurn(gw: Requester, sid: string, text: string): Promise<SteerOutcome> {
   try {
-    const execution_generation = await currentGeneration(gw, sid)
-    const r = await rpc(gw, 'session.steer', { session_id: sid, execution_generation, text })
+    const r = await withGeneration(gw, sid, execution_generation =>
+      rpc(gw, 'session.steer', { session_id: sid, execution_generation, text })
+    )
 
     return r && 'status' in r && r.status === 'queued' ? { ok: true } : { ok: false }
   } catch (e) {
@@ -36,8 +35,9 @@ export async function steerTurn(gw: Requester, sid: string, text: string): Promi
  */
 export async function redirectTurn(gw: Requester, sid: string, text: string): Promise<SteerOutcome> {
   try {
-    const execution_generation = await currentGeneration(gw, sid)
-    const r = await rpc(gw, 'session.redirect', { session_id: sid, execution_generation, text })
+    const r = await withGeneration(gw, sid, execution_generation =>
+      rpc(gw, 'session.redirect', { session_id: sid, execution_generation, text })
+    )
 
     return r && 'status' in r && (r.status === 'redirected' || r.status === 'queued') ? { ok: true } : { ok: false }
   } catch (e) {

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { type CommandHost, localCommand } from '../commands/local.js'
-import { modelPayload } from '../hermes/mutate.js'
-import { pickerValue } from '../overlays/models.js'
+import { parseModelArg } from '../hermes/mutate.js'
 
 import { must } from './fakes.js'
 
@@ -48,11 +47,11 @@ describe('/skin', () => {
 })
 
 describe('the model picker', () => {
-  it('sends a session switch the model mutation takes', () => {
-    expect(modelPayload(pickerValue('hermes-4', 'nous'))).toEqual({ model: 'hermes-4', provider: 'nous' })
-  })
-
-  it('refuses --global before any call, and says why', () => {
-    expect(() => modelPayload('hermes-4 --provider nous --global')).toThrow(/this session only/)
+  it('parses --global separately from the session mutation payload and rejects unknown flags', () => {
+    expect(parseModelArg('hermes-4 --provider nous --global')).toEqual({
+      global: true,
+      payload: { model: 'hermes-4', provider: 'nous' }
+    })
+    expect(() => parseModelArg('hermes-4 --bogus')).toThrow(/not supported/)
   })
 })

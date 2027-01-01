@@ -508,7 +508,7 @@ describe('sessionHost', () => {
         }
       },
       queue: { count: () => queued },
-      router: { behind: () => {}, send: () => {} },
+      router: { route: () => {}, send: () => Promise.resolve() },
       setCompacting: () => {},
       state: {
         get ref() {

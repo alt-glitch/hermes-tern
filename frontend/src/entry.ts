@@ -20,14 +20,15 @@ export const NO_TSP = 75
 // The environment and the settings file, read once here and handed to the app.
 const launch = launchEnv()
 const settings = fileSettings()
+// Start dialing the local gateway in parallel with the TSP terminal handshake (~200ms overlap).
+const gw = createGatewayClient(launch)
+gw.start()
 const session = await connect({ app: 'hermes', features: ['edit', 'undo', 'send'] })
 
 if (!session) {
+  gw.kill('exit')
   process.exit(NO_TSP)
 }
-
-const gw = createGatewayClient(launch)
-gw.start()
 
 const watch = readWatchSpec()
 const app = watch ? new WatchApp(session, gw, watch, settings) : new App(session, gw, '', { launch, settings })

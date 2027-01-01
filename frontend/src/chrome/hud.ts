@@ -125,6 +125,13 @@ export class Hud {
   readonly #host: HudHost
   #focused: Pill | undefined
   #todosOpen = false
+  /** First visible prompt behind the head; zero folds the queue. */
+  queueStart = 0
+
+  showQueue(start: number) {
+    this.queueStart = start
+    this.#host.changed()
+  }
 
   constructor(host: HudHost) {
     this.#host = host

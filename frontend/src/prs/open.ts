@@ -1,84 +1,108 @@
-// Opening the session's PRs: the Tern plugin `prs` shows the pane's list file (listFile.ts) in a
-// block beside the chat, with a page per PR. Without that plugin on this host, the PR opens on
-// GitHub and the transcript says how to install the plugin.
+// Opening a pull request in Tern's own viewer. A node with an `href` and the built-in `open` action
+// is opened by the Tern window that shows the pane: its GitHub block when it can draw the page, else
+// the browser (an older Tern, "Open GitHub pages in Tern" turned off, a phone). The protocol has no
+// message by which a program opens a link, so a key asks the window to click the same node through
+// `tern ctl`, which reaches only a window on this computer.
 
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { execFile, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 
+import { launchEnv } from '../config/env.js'
 import { parseJson, record } from '../wire/json.js'
 
 import type { PrRef } from './links.js'
 
-const run = promisify(execFile)
+/** How long an opener has to fail. `xdg-open` may be the browser itself, and then runs until that closes. */
+const OPENER_MS = 1500
 
-export const INSTALL = 'tern plugin install github.com/alt-glitch/tern-plugins/prs'
+/** Opens `url` in this computer's default browser; false when the opener failed or there is none. */
+export function openUrl(url: string): Promise<boolean> {
+  const opened = new Promise<boolean>(resolve => {
+    // Its own session and no streams: it can neither draw in the pane nor end with it.
+    const opener = spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { detached: true, stdio: 'ignore' })
+    const wait = setTimeout(() => resolve(true), OPENER_MS)
 
-/** Opens `url` in the default browser on this machine. */
-export function openUrl(url: string) {
-  execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {})
+    const settle = (ok: boolean) => {
+      clearTimeout(wait)
+      resolve(ok)
+    }
+
+    opener.once('error', () => settle(false))
+    opener.once('exit', code => settle(code === 0))
+    opener.unref()
+  })
+
+  return opened.catch(() => false)
 }
 
-/** Whether Tern on this host has the `prs` plugin loaded. */
-export async function prsPluginReady(): Promise<boolean> {
-  try {
-    const { stdout } = await run('tern', ['plugin', 'list', '--json'], { timeout: 5000 })
-    const plugins = record(parseJson(stdout))?.['plugins']
+/**
+ * How the id of every node that opens `url` ends: a hash of the address, then the pane, as a window can
+ * show several. No character of the address is in it, so none reaches the selector clickLink sends.
+ */
+const linkEnd = (url: string) => `:${createHash('sha256').update(url).digest('hex').slice(0, 32)}~${paneNumber()}`
 
-    return Array.isArray(plugins) && plugins.some(p => record(p)?.['id'] === 'prs' && record(p)?.['status'] === 'ready')
-  } catch {
+/** The Tern pane this runs in; '' outside Tern, and for a value that is no number, as it goes in the selector. */
+const paneNumber = () => /^\d+$/.exec(launchEnv().pane)?.[0] ?? ''
+
+/** The props of a node that opens `url` on a click; `name` tells it from a sibling with the same `url`. */
+export function linkProps(name: string, url: string) {
+  return { actions: { click: 'open' }, href: url, key: `${name}${linkEnd(url)}` }
+}
+
+/** The page of `file` (a repository path, optionally `path:line`) in the PR's Files tab. GitHub scrolls to it; Tern opens the tab. */
+export function fileUrl(ref: PrRef, file: string): string {
+  const [, path = file, line] = /^(.+?):(\d+)(?:-\d+)?$/.exec(file) ?? []
+  const anchor = createHash('sha256').update(path).digest('hex')
+
+  return `${ref.url}/files#diff-${anchor}${line ? `R${line}` : ''}`
+}
+
+/** What the window said to a click: `absent` when it draws no such node. */
+type Click = 'absent' | 'done' | 'unreachable'
+
+function click(end: string): Promise<Click> {
+  return new Promise(resolve => {
+    // `tern ctl` exits 1 on a refusal, with the reason on stdout.
+    execFile('tern', ['ctl', `a11y click "[data-id$='${end}']"`], { timeout: 10_000 }, (_error, stdout) => {
+      const reply = record(parseJson(stdout))
+      // The refusal is in the user's language; only one about the node quotes the selector.
+      resolve(reply?.['ok'] === true ? 'done' : String(reply?.['error']).includes(end) ? 'absent' : 'unreachable')
+    })
+  })
+}
+
+/** A sheet opened by the same key may not be drawn yet: the click is tried this often, this far apart. */
+const TRIES = 5
+const TRY_MS = 120
+
+/** Clicks this pane's node that links to `url` (linkProps), for a key; false when no window here can. */
+export async function clickLink(url: string): Promise<boolean> {
+  // Without a daemon's pane around it, `tern ctl` would reach whatever `tern serve` runs.
+  if (!process.env['TERN_PANE_SOCKET'] || !paneNumber()) {
     return false
   }
-}
 
-export interface OpenPrsHost {
-  /** The links, oldest first. */
-  entries(): readonly PrRef[]
-  /** Writes the list file with `pick` as the PR to open; its path, '' when there is none to write. */
-  writeList(pick?: PrRef): string
-  notice(text: string, tone: 'error' | 'info' | 'warning'): void
-  /** What `pick` is opened for: its page, or its review guide (which GitHub does not show). */
-  purpose?: 'guide' | 'page'
-}
+  for (let i = 0; i < TRIES; i++) {
+    const answer = await click(linkEnd(url))
 
-export interface OpenPrsDeps {
-  ready(): Promise<boolean>
-  /** Runs `tern open` on the list file. */
-  open(path: string): Promise<unknown>
-  browse(url: string): void
-}
+    if (answer !== 'absent') {
+      return answer === 'done'
+    }
 
-const DEPS: OpenPrsDeps = { browse: openUrl, open: path => run('tern', ['open', path], { timeout: 10_000 }), ready: prsPluginReady }
-
-/** Shows the session's PRs, `pick` (else the list) first, beside the chat; on GitHub without the plugin. */
-export async function openPrs(host: OpenPrsHost, pick?: PrRef, deps: OpenPrsDeps = DEPS) {
-  const path = host.writeList(pick)
-
-  if (path && (await deps.ready())) {
-    // The plugin's route opens or focuses the block and tells Tern it handled the open; `tern open`
-    // then exits 1 ("cannot open in a file block") although the block shows, so its result says nothing.
-    await deps.open(path).catch(() => undefined)
-
-    return
+    await sleep(TRY_MS)
   }
 
-  if (host.purpose === 'guide' && pick) {
-    host.notice(`The review guide for #${pick.number} is ready. To see it beside the chat, install Tern's PR plugin: ${INSTALL}`, 'info')
-
-    return
-  }
-
-  const target = pick ?? host.entries().at(-1)
-
-  if (target) {
-    deps.browse(target.url)
-  }
-
-  host.notice(`${target ? `Opened #${target.number} on GitHub. ` : ''}To see pull requests beside the chat, install Tern's PR plugin: ${INSTALL}`, 'info')
+  return false
 }
 
-/** The PR pill: the newest linked PR, or how many there are. */
-export function prsPill(refs: readonly PrRef[]): { text: string; tone: 'muted' } | undefined {
-  const newest = refs.at(-1)
+/** The PR pill: a link to the only linked PR, or how many there are. */
+export function prsPill(refs: readonly PrRef[]): { text: string; tone: 'muted'; url?: string } | undefined {
+  const [only] = refs
 
-  return newest ? { text: refs.length === 1 ? `#${newest.number}` : `${refs.length} PRs`, tone: 'muted' } : undefined
+  if (!only) {
+    return undefined
+  }
+
+  return refs.length === 1 ? { text: `#${only.number}`, tone: 'muted', url: only.url } : { text: `${refs.length} PRs`, tone: 'muted' }
 }

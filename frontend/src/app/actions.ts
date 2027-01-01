@@ -4,13 +4,14 @@
 // contexts the key rules, the Tern actions and the commands reach. App makes one AppActions in
 // its constructor; nothing here is made again per frame.
 
-import type { ServerRequest } from '@hermes/shared/json-rpc-channel'
+import type { ServerRequest } from '../wire/requests.js'
 import type { Key, Session } from '@stencil-hq/tern'
 import type { GatewayClient } from '@hermes/shared/gateway-client'
 
 import { agentName } from '../agents/rows.js'
 import type { Hud, SheetPill } from '../chrome/hud.js'
 import type { Sidebar } from '../chrome/sidebar.js'
+import { trayActions, type TrayState } from '../chrome/tray.js'
 import { copyToClipboard } from '../clipboard.js'
 import type { SessionHostCx } from '../commands/host.js'
 import { CommandCatalog } from '../commands/resolve.js'
@@ -35,11 +36,11 @@ import type { Completion } from '../overlays/completion.js'
 import { openEffortPicker } from '../overlays/effort.js'
 import { openModelPicker } from '../overlays/models.js'
 import { promptOverlay } from '../overlays/prompts.js'
+import { openGuide, openPrs } from '../overlays/pulls.js'
 import { parsePrompt } from '../prompts/parse.js'
 import type { PromptSheets } from '../prompts/sheets.js'
 import type { PrRef } from '../prs/links.js'
-import { type PrTab, prList, writePrList } from '../prs/listFile.js'
-import { openPrs, openUrl } from '../prs/open.js'
+import { openUrl } from '../prs/open.js'
 import { cycleEffort, DEFAULT_EFFORT } from '../session/effort.js'
 import type { SessionLifecycle } from '../session/lifecycle.js'
 import type { SessionState } from '../session/state.js'
@@ -80,6 +81,7 @@ export interface ActionsCx {
   readonly media: Media
   readonly connect: ConnectWatcher
   readonly sidebar: Sidebar
+  readonly tray: TrayState
   /** Timers with no field of their own (a compaction's summary read). */
   readonly timers: Disposables
   /** The last lone Esc and the first Ctrl+C of a quit, for the double presses. */
@@ -131,9 +133,10 @@ export class AppActions {
       onInterrupt: () => this.interrupt(),
       onLoop: () => openAutomation(chat, 'loop'),
       onModel: () => openModelPicker(chat),
-      onPrs: () => this.openPrs(),
+      onPrs: () => void openPrs(chat),
       onQueueDiscard: i => queue.discard(i),
       onQueueEdit: i => queue.dequeue(i),
+      onQueuePage: start => cx.hud.showQueue(start),
       onQueueSteer: i => queue.steer(i),
       onRemoveAttachment: i => attachments.remove(i),
       onSend: ev => {
@@ -147,6 +150,13 @@ export class AppActions {
         changed()
       },
       onTodos: () => cx.hud.toggleTodos(),
+      ...trayActions({
+        agents: chat.agents,
+        openAgents: id => openAgents(chat, id ? { id, watch: true } : undefined),
+        openProcess: id => openBackground(chat, id),
+        processes: chat.processes,
+        tray: cx.tray
+      }),
       onUndo: () => {
         composer.undo()
         changed()
@@ -165,7 +175,7 @@ export class AppActions {
       now: Date.now,
       openAgents: () => openAgents(chat),
       openBackground: () => openBackground(chat),
-      openPrs: () => this.openPrs(),
+      openPrs: () => void openPrs(chat),
       presses: cx.presses,
       queue,
       quit: () => chat.quit(),
@@ -182,7 +192,7 @@ export class AppActions {
       modal: () => isModal(chat.overlays),
       openAgent: id => void this.openAgent(id),
       openProcess: id => openBackground(chat, id),
-      openUrl
+      openUrl: url => void openUrl(url)
     }
     this.slash = {
       attachments,
@@ -285,8 +295,10 @@ export class AppActions {
       awaitingStartup: this.#cx.attachments.awaitingStartup,
       busy: activity.busy !== null,
       compacting: activity.compacting !== undefined,
+      picking: this.#cx.state.pendingModel !== undefined,
       sid: this.#cx.state.ref.live,
-      switching: this.#cx.life.switching
+      switching: this.#cx.life.switching,
+      unsent: this.#cx.queue.unsent
     }
   }
 
@@ -529,7 +541,7 @@ export class AppActions {
         break
 
       case 'prs':
-        this.openPrs()
+        void openPrs(chat)
 
         break
 
@@ -554,17 +566,15 @@ export class AppActions {
     this.#cx.sidebar.toggle()
   }
 
-  /** Shows the session's PRs beside the chat in Tern's `prs` plugin, `pick` first (on `tab`); on GitHub without it. */
-  openPrs(pick?: PrRef, tab?: PrTab) {
-    const { chat, launch, state } = this.#cx
-    const linked = { guides: chat.prs.guides(), refs: [...chat.prs.entries()] }
-    const write = (p?: PrRef) =>
-      writePrList(launch.pane, prList(state.ref.stored ?? '', state.info?.cwd || launch.cwd, linked, p && { ref: p, ...(tab && { tab }) }))
+  /** The turn wrote the guide of `ref`: it opens, unless its sheet would take the keys from a draft or another sheet. */
+  guideWritten(ref: PrRef) {
+    const { chat, composer } = this.#cx
 
-    void openPrs(
-      { entries: () => chat.prs.entries(), notice: (text, tone) => chat.notice(text, tone), purpose: tab === 'guide' ? 'guide' : 'page', writeList: write },
-      pick
-    )
+    if (composer.text || isModal(chat.overlays)) {
+      chat.notice(`The review guide for #${ref.number} is ready. /guide ${ref.number} opens it.`)
+    } else {
+      openGuide(chat, ref)
+    }
   }
 
   /** Shows subagent `id` beside the chat in a Tern split; its timeline sheet where no split can open. */

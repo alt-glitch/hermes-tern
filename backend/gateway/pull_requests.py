@@ -1,8 +1,8 @@
 """The session's pull requests: ``link_pull_request``, ``unlink_pull_request``,
 ``list_pull_requests`` and ``write_review_guide``, after T3 Code's tools of the same purpose.
 
-The agent links each PR it opens or works on; ``hermes tern`` counts them on its PR pill and hands them
-to Tern's ``prs`` plugin (github.com/alt-glitch/tern-plugins), which shows them beside the chat. Links live
+The agent links each PR it opens or works on; ``hermes tern`` shows them on its PR pill, and Tern's own
+GitHub viewer opens them beside the chat. Links live
 in ``<HERMES_HOME>/plugin-data/hermes-tern/pull-requests.json`` under the conversation's root
 session, so a compressed conversation (whose session id changes) keeps them. A subagent runs in a
 session of its own; its links go to the conversation that delegated it:
@@ -13,10 +13,10 @@ session of its own; its links go to the conversation that delegated it:
      "aliases": {SESSION_ID: ROOT}}
 
 A review guide is the agent's tour of one PR (``write_review_guide``): a summary, then stops with notes,
-files and questions. The pane writes the conversation's guides into its list file, where the ``prs``
-plugin shows a Guide tab; the format is that plugin's (``prs/README.md`` § List files).
+files and questions. The pane draws it in a sheet of its own (``frontend/src/overlays/pulls.tsx``).
 
-Nothing here or in the frontend calls GitHub: a link is the URL's host, repository and number.
+Nothing here calls GitHub: a link is the URL's host, repository and number. The frontend asks GitHub what
+the links are when it lists them (``frontend/src/prs/github.ts``).
 
 The frontend reads a conversation's links with the plugin RPC method
 ``plugin.hermes-tern.pull_requests.linked`` ``{session_id}``, which answers ``{"linked": [...]}`` like
@@ -74,7 +74,7 @@ _NUMERIC = re.compile(r"[0-9]+|0x[0-9a-f]*")
 
 PROMPT = """<pull_request_linking>
 Use link_pull_request to register every pull request you create or work on in this session. Call it with the full PR URL right after you create a PR or start work on an existing PR. For a stack, call it for every layer, not only the current branch or the top PR. This applies when you create or update PRs through gh, gh stack, another CLI, or the API: those operations do not register the PR. Linking an already-linked PR is safe. The linked PRs show beside the chat in hermes tern. Before you finish PR work, call list_pull_requests and link any PR from your work that is missing. Do not link unrelated PRs that are mentioned only as background. If a link call fails, report the failure instead of saying the PR is linked.
-When the user asks you to guide them through a pull request, read it first (gh pr view, gh pr diff), then call write_review_guide with its head commit and the stops in reading order. The guide opens in the PR's Guide tab beside the chat; do not repeat it in your reply.
+When the user asks you to guide them through a pull request, read it first (gh pr view, gh pr diff), then call write_review_guide with its head commit and the stops in reading order. The guide opens over the chat; do not repeat it in your reply.
 </pull_request_linking>"""
 
 _TARGET = {
@@ -114,15 +114,15 @@ GUIDE_SCHEMA = {
     "name": "write_review_guide",
     "description": (
         "Write a review guide for a GitHub pull request: a short summary, then stops in reading order, each "
-        "with notes, the files it is about and questions for the reviewer. hermes tern opens it in the PR's "
-        "Guide tab beside the chat and links the PR. Read the PR first (gh pr view, gh pr diff). Writing again "
+        "with notes, the files it is about and questions for the reviewer. hermes tern opens it over the "
+        "chat and links the PR. Read the PR first (gh pr view, gh pr diff). Writing again "
         "replaces the PR's guide."),
     "parameters": {
         "type": "object",
         "properties": {
             **_TARGET,
             "head_sha": {"type": "string", "description": "The PR's head commit you read (gh pr view --json headRefOid); "
-                                                          "the tab says when the branch has moved past it."},
+                                                          "the guide names it."},
             "summary": {"type": "string", "description": "What the PR does and where to look first, in Markdown. A few sentences."},
             "stops": {
                 "type": "array", "minItems": 1, "maxItems": MAX_STOPS,
@@ -251,7 +251,7 @@ def _key(link: dict[str, Any]) -> str:
 
 
 def guide_key(link: dict[str, Any]) -> str:
-    """``owner/repo#N`` in lower case: the key the list file's ``guides`` and ``selected`` use."""
+    """``owner/repo#N`` in lower case: the key a conversation's guides are stored and answered under."""
     return f"{str(link['repository']).lower()}#{link['number']}"
 
 

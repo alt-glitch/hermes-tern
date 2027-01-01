@@ -15,6 +15,7 @@ export async function bundle({ outfile, logLevel = 'warning', metafile = false }
     absWorkingDir: root,
     entryPoints: [resolve(root, 'src/entry.ts')],
     bundle: true,
+    minify: true,
     platform: 'node',
     format: 'esm',
     target: 'node22',

@@ -5,7 +5,7 @@
 // choice the frontend itself confirms lives here too.
 
 import { approvalOverlay } from '../prompts/approval.js'
-import { settleQuietly } from '../prompts/ask.js'
+import { type PromptSheet, settleQuietly } from '../prompts/ask.js'
 import { clarifyOverlay } from '../prompts/clarify.js'
 import { maskedOverlay } from '../prompts/masked.js'
 import type { PromptRequest } from '../prompts/parse.js'
@@ -34,7 +34,7 @@ export function promptTimeoutNotice(method: unknown, reason: unknown): string | 
 }
 
 /** The sheet for `prompt`, or null when there is nothing to ask. */
-export function promptOverlay(host: OverlayHost, prompt: PromptRequest): Overlay | null {
+export function promptOverlay(host: OverlayHost, prompt: PromptRequest): PromptSheet | null {
   switch (prompt.kind) {
     case 'approval':
       return approvalOverlay(host, prompt)

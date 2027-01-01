@@ -154,6 +154,10 @@ function recordingHost() {
     changed: rec('changed'),
     connect: { restore: rec('connect.restore'), watch: rec('connect.watch') },
     forgetStatusNote: rec('forgetStatusNote'),
+    home: {
+      refresh: async () => void log.push('home.refresh'),
+      touch: ids => void log.push(`home.touch ${ids.filter(Boolean).join(' ')}`)
+    },
     imageLanded: rec('imageLanded'),
     markPane: id => void log.push(`markPane ${id}`),
     markViewer: (now, before) => void log.push(`markViewer ${durable(now)} ${durable(before)}`),
@@ -161,7 +165,7 @@ function recordingHost() {
     notices: { reset: rec('notices.reset') },
     processes: { poke: rec('processes.poke') },
     prs: { adopt: rec('prs.adopt') },
-    queue: { server: { reset: rec('queue.reset') } },
+    queue: { giveBack: rec('queue.giveBack'), server: { reset: rec('queue.reset') } },
     readBusyMode: rec('readBusyMode'),
     restoreCompactions: rec('restoreCompactions'),
     reportCwd: rec('reportCwd'),
@@ -192,7 +196,7 @@ describe('adoptSteps', () => {
     session_id: 'b'
   }
 
-  it("runs an adopt's steps in today's order, the ids first", () => {
+  it("runs an adopt's steps in today's order, the ids before what reads them", () => {
     const { host, log } = recordingHost()
     host.state.ref = { live: a, stored: storedSessionId('sa') }
     log.length = 0
@@ -200,11 +204,13 @@ describe('adoptSteps', () => {
     adoptAll(adoptSteps(host), { previous: host.state.ref, r: resumed, ref: { live: b, stored: storedSessionId('sb') } })
 
     expect(log).toEqual([
+      // What was entered for the last session goes back to the composer before this one can take it.
+      'queue.giveBack',
       'ref b',
       // Another session: the transcript starts over at once, and the last one's sheets and busy-input mode go.
       'transcript.reset other',
-      'sheets.dropAll',
       'busyMode queue',
+      'sheets.dropAll',
       'readBusyMode',
       'queue.reset',
       'showThoughts b',
@@ -233,6 +239,9 @@ describe('adoptSteps', () => {
       'transcript.inflight',
       // A connect card the session still waits on, on its running call.
       'connect.restore',
+      // The user switched: both sessions are acted in now; the fake's transcript holds no prompt, so the home reads its list.
+      'home.touch a sa b sb',
+      'home.refresh',
       'changed'
     ])
   })
@@ -277,7 +286,7 @@ function lifecycle() {
       launch: { create: {}, paneCwd: '', restored: false, resume: '', sessionCwd: '' },
       rename: () => Promise.resolve(),
       request: req => void log.push(`request ${req.id}`),
-      sheets: { dropShared: () => undefined },
+      sheets: { keepOnly: () => [] },
       shownElsewhere: () => Promise.resolve(false),
       state,
       transcript: new Transcript()

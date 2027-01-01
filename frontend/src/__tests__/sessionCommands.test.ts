@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { compressReport, SESSION_COMMANDS, type SessionHost } from '../commands/session.js'
 import { liveSessionId } from '../core/ids.js'
-import { COMPRESS_TIMEOUT_MS, mutateSession } from '../hermes/mutate.js'
+import { mutateSession, rememberFence } from '../hermes/mutate.js'
 import { lastTurnRewind, retryText, retryTurnRewind } from '../hermes/rewind.js'
 
 import { must, stub } from './fakes.js'
@@ -79,10 +79,63 @@ describe('session.mutate', () => {
     await mutateSession(stub({ request }), 'sid-1', 'rename', { title: 'Bug hunt' })
     expect(mutation(request)).toMatchObject({ expected_revision: 3, operation: 'rename', payload: { title: 'Bug hunt' } })
     expect(mutation(request)).not.toHaveProperty('expected_generation')
+    expect(request).toHaveBeenCalledWith('session.mutate', expect.objectContaining({ operation: 'rename' }))
 
     const seen = vi.fn(() => null)
     expect(await mutateSession(stub({ request }), 'sid-1', 'rewind', seen)).toBeNull()
     expect(seen).toHaveBeenCalledWith(expect.objectContaining({ revision: 3 }))
+  })
+
+  it('reuses a cached fence without a second session.resume, and retries once on revision_conflict', async () => {
+    let resumes = 0
+    let mutates = 0
+    const request = vi.fn(async (method: string) => {
+      if (method === 'session.resume') {
+        resumes += 1
+
+        return { execution_generation: 7, revision: resumes === 1 ? 3 : 5 }
+      }
+
+      mutates += 1
+
+      if (mutates === 2) {
+        throw new Error('revision_conflict')
+      }
+
+      return { execution_generation: 7, revision: mutates === 1 ? 4 : 6, status: 'applied' }
+    })
+    const gw = stub<SessionHost['gw']>({ request })
+
+    await mutateSession(gw, 'sid-1', 'model', { model: 'm1' })
+    expect(resumes).toBe(1)
+
+    // Second mutation uses cached revision 4 -> hits revision_conflict -> refreshes once via session.resume -> retries with 5.
+    await mutateSession(gw, 'sid-1', 'model', { model: 'm2' })
+    expect(resumes).toBe(2)
+    expect(mutates).toBe(3)
+
+    // Third mutation reuses revision 6 returned by the second mutation with no extra session.resume.
+    await mutateSession(gw, 'sid-1', 'model', { model: 'm3' })
+    expect(resumes).toBe(2)
+    expect(mutates).toBe(4)
+  })
+
+  it('ignores delayed non-authoritative session.info fences that would regress revision or generation', async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === 'session.resume') {
+        return { execution_generation: 2, revision: 5 }
+      }
+
+      return { execution_generation: 2, revision: 6, status: 'applied' }
+    })
+    const gw = stub<SessionHost['gw']>({ request })
+
+    rememberFence(gw, 'sid-1', 5, 2)
+    // Delayed session.info from an earlier revision/generation must not regress the cached fence.
+    rememberFence(gw, 'sid-1', 3, 1)
+
+    await mutateSession(gw, 'sid-1', 'model', { model: 'm1' })
+    expect(mutation(request)).toMatchObject({ expected_generation: 2, expected_revision: 5 })
   })
 })
 
@@ -157,23 +210,37 @@ describe('session commands', () => {
     expect(failing.h.notice).toHaveBeenCalledWith('/compress failed: boom', 'error')
   })
 
-  it('/compress waits as long as Hermes Desktop does, and only compress does', async () => {
-    const { h, request } = host({}, { 'session.mutate': { status: 'noop', summary: { headline: 'No changes', noop: true } } })
-    await run('compress', h)
-    expect(request.mock.calls.find(([method]) => method === 'session.mutate')?.[2]).toBe(COMPRESS_TIMEOUT_MS)
-    expect(COMPRESS_TIMEOUT_MS).toBe(660_000)
+  it('/compress waits 660s on both sides of a fence refresh, but not for the refresh itself', async () => {
+    const { h, request } = host({}, { 'session.mutate': { status: 'noop' } })
+    rememberFence(h.gw, 'sid-1', 2, 7)
+    request.mockRejectedValueOnce(new Error('revision_conflict'))
 
-    const renamed = host({}, { 'session.mutate': { title: 'x' } })
-    await mutateSession(renamed.h.gw, 'sid-1', 'rename', { title: 'x' })
-    expect(renamed.request.mock.calls.find(([method]) => method === 'session.mutate')).toHaveLength(2)
+    await run('compress', h)
+
+    expect(request).toHaveBeenNthCalledWith(1, 'session.mutate', expect.objectContaining({ expected_revision: 2 }), 660_000)
+    expect(request).toHaveBeenNthCalledWith(2, 'session.resume', { session_id: h.sid })
+    expect(request).toHaveBeenNthCalledWith(3, 'session.mutate', expect.objectContaining({ expected_revision: 3 }), 660_000)
   })
 
-  it('/compress that outlasts the wait reports it still running, not failed', async () => {
-    const slow = host({}, { 'session.mutate': new Error('request timed out after 660s: session.mutate') })
-    await run('compress', slow.h)
-    expect(slow.h.compressing).toHaveBeenLastCalledWith('none')
-    expect(slow.h.notice).toHaveBeenCalledTimes(1)
-    expect(slow.h.notice).toHaveBeenCalledWith(expect.stringMatching(/^Compression is still running/), 'warning')
+  it('/compress warns without retrying when the client stops waiting for the mutation', async () => {
+    const { h, request } = host({}, { 'session.mutate': new Error('request timed out after 660s: session.mutate') })
+    rememberFence(h.gw, 'sid-1', 3, 7)
+
+    await run('compress', h)
+
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(h.compressing).toHaveBeenLastCalledWith('none')
+    expect(h.notice).toHaveBeenCalledTimes(1)
+    expect(h.notice).toHaveBeenCalledWith(expect.stringMatching(/^Compression is still running/), 'warning')
+  })
+
+  it('/compress does not claim work started when session.resume times out', async () => {
+    const { h, request } = host({}, { 'session.resume': new Error('request timed out after 120s: session.resume') })
+
+    await run('compress', h)
+
+    expect(mutation(request)).toBeUndefined()
+    expect(h.notice).toHaveBeenCalledWith('/compress failed: request timed out after 120s: session.resume', 'error')
   })
 
   it('/compress --preview and a no-op compression leave the transcript alone', async () => {

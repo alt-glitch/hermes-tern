@@ -1,7 +1,7 @@
 // A reply's text as Markdown runs and the files it shows. Hermes' convention for a file in a reply
-// is a line `MEDIA:/path` (the desktop draws it inline; the Ink TUI prints it). Tern's `md` node
-// draws no picture for `![…](…)`, so such a line, and a line that is only a Markdown image of a
-// local file, become Tern's `media` viewer (images, SVG, PDF, video, audio, 3D models) in place.
+// is a line `MEDIA:/path` (the desktop draws it inline; the Ink TUI prints it). Standalone `MEDIA:`
+// lines and standalone local-file `![…](…)` lines become Tern's `media` viewer (lightbox, PDF,
+// video, audio, 3D models); inline and remote/data Markdown images render natively in Tern's `md`.
 
 export type ReplyPart = { kind: 'md'; text: string } | { kind: 'media'; path: string }
 

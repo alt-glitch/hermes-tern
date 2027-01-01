@@ -4,8 +4,9 @@
 
 import type { Usage } from '@hermes/shared/gateway-events'
 import type { SessionInfo } from '@hermes/shared/gateway-types'
+import { EMPTY_PROMPT_SUGGESTION } from '@hermes/shared/prompt-suggestion'
 
-import type { SessionView } from '../app/ports.js'
+import type { PendingModel, SessionView } from '../app/ports.js'
 import { Epoch, type Ticket } from '../core/epoch.js'
 import { type LiveSessionId, NO_SESSION, type SessionIds } from '../core/ids.js'
 import type { BusyMode } from '../turn/serverQueue.js'
@@ -33,6 +34,8 @@ export class SessionState implements SessionView {
   #info: SessionInfo | null = null
   #usage: Usage | null = null
   #busyMode: BusyMode = 'queue'
+  pendingModel?: PendingModel
+  suggestion = EMPTY_PROMPT_SUGGESTION
   /** One generation per shown runtime id: a ticket's signal aborts once the view leaves its session. */
   readonly #shown = new Epoch()
 
@@ -47,7 +50,13 @@ export class SessionState implements SessionView {
 
   set ref(ref: SessionIds) {
     if (ref.live !== this.#ref.live) {
+      this.suggestion = EMPTY_PROMPT_SUGGESTION
       this.#shown.next()
+
+      // Gone with its chat. A lost gateway (no live id) fails the request, and that ends the pick.
+      if (ref.live) {
+        delete this.pendingModel
+      }
     }
 
     this.#ref = ref
