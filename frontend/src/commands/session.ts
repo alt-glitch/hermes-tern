@@ -78,6 +78,9 @@ export function compressReport(summary: CompressionSummary | null | undefined): 
   return [head, ...[summary?.token_line, summary?.note].filter(Boolean).map(line => `  ${line}`)].join('\n')
 }
 
+// A timeout fetching the fence (session.resume) means the mutation never started.
+const STOPPED_WAITING = /^request timed out after \d+s: session\.mutate$/
+
 /** `/compress [here [N] | focus | --preview]`: the raw argument is the payload's `focus`, parsed by the owner. */
 async function compress(host: SessionHost, arg: string) {
   if (!host.sid) {
@@ -109,6 +112,13 @@ async function compress(host: SessionHost, arg: string) {
 
     if (!preview) {
       host.compressing('none')
+    }
+
+    if (STOPPED_WAITING.test(errorText(e))) {
+      return host.notice(
+        'Compression is still running in Hermes; Tern stopped waiting for it. Reopen the session in a minute to see the result, and do not run /compress again until then.',
+        'warning'
+      )
     }
 
     throw e

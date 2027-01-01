@@ -165,6 +165,9 @@ export async function currentGeneration(gw: Gw, sid: string): Promise<number> {
   return generation
 }
 
+// Match Hermes Desktop's wait for the summary call, which can outlast the client's 120s default.
+const COMPRESS_TIMEOUT_MS = 660_000
+
 async function sendMutation(
   gw: Gw,
   sid: string,
@@ -180,7 +183,7 @@ async function sendMutation(
     ...(operation === 'rename' || generation === undefined ? {} : { expected_generation: generation }),
     operation,
     payload: body
-  })
+  }, operation === 'compress' ? COMPRESS_TIMEOUT_MS : undefined)
 
   if (!result) {
     throw new Error('session.mutate returned nothing')

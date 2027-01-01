@@ -20,7 +20,7 @@ const run = (name: string, host: SessionHost, arg = '') =>
   must(SESSION_COMMANDS.find(c => c.name === name || c.aliases?.includes(name))).run(host, arg)
 
 function host(over: Partial<SessionHost> = {}, replies: Record<string, unknown> = {}) {
-  const request = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
+  const request = vi.fn(async (method: string, _params?: Record<string, unknown>, _timeoutMs?: number) => {
     const r = replies[method]
 
     if (r instanceof Error) {
@@ -79,6 +79,7 @@ describe('session.mutate', () => {
     await mutateSession(stub({ request }), 'sid-1', 'rename', { title: 'Bug hunt' })
     expect(mutation(request)).toMatchObject({ expected_revision: 3, operation: 'rename', payload: { title: 'Bug hunt' } })
     expect(mutation(request)).not.toHaveProperty('expected_generation')
+    expect(request).toHaveBeenCalledWith('session.mutate', expect.objectContaining({ operation: 'rename' }))
 
     const seen = vi.fn(() => null)
     expect(await mutateSession(stub({ request }), 'sid-1', 'rewind', seen)).toBeNull()
@@ -207,6 +208,39 @@ describe('session commands', () => {
     await run('compress', failing.h)
     expect(failing.h.compressing).toHaveBeenLastCalledWith('none')
     expect(failing.h.notice).toHaveBeenCalledWith('/compress failed: boom', 'error')
+  })
+
+  it('/compress waits 660s on both sides of a fence refresh, but not for the refresh itself', async () => {
+    const { h, request } = host({}, { 'session.mutate': { status: 'noop' } })
+    rememberFence(h.gw, 'sid-1', 2, 7)
+    request.mockRejectedValueOnce(new Error('revision_conflict'))
+
+    await run('compress', h)
+
+    expect(request).toHaveBeenNthCalledWith(1, 'session.mutate', expect.objectContaining({ expected_revision: 2 }), 660_000)
+    expect(request).toHaveBeenNthCalledWith(2, 'session.resume', { session_id: h.sid })
+    expect(request).toHaveBeenNthCalledWith(3, 'session.mutate', expect.objectContaining({ expected_revision: 3 }), 660_000)
+  })
+
+  it('/compress warns without retrying when the client stops waiting for the mutation', async () => {
+    const { h, request } = host({}, { 'session.mutate': new Error('request timed out after 660s: session.mutate') })
+    rememberFence(h.gw, 'sid-1', 3, 7)
+
+    await run('compress', h)
+
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(h.compressing).toHaveBeenLastCalledWith('none')
+    expect(h.notice).toHaveBeenCalledTimes(1)
+    expect(h.notice).toHaveBeenCalledWith(expect.stringMatching(/^Compression is still running/), 'warning')
+  })
+
+  it('/compress does not claim work started when session.resume times out', async () => {
+    const { h, request } = host({}, { 'session.resume': new Error('request timed out after 120s: session.resume') })
+
+    await run('compress', h)
+
+    expect(mutation(request)).toBeUndefined()
+    expect(h.notice).toHaveBeenCalledWith('/compress failed: request timed out after 120s: session.resume', 'error')
   })
 
   it('/compress --preview and a no-op compression leave the transcript alone', async () => {
